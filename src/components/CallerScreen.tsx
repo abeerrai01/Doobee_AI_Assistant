@@ -48,8 +48,8 @@ import { generateId, getCurrentTimestamp } from '../utils/formatters';
 import {
   DIALECT_GREETINGS,
   SUPPORTED_DIALECTS,
-  generatePayalChatReply,
 } from '../services/payalAgri';
+import { askPayalWithGroq } from '../services/groqAi';
 import {
   playConnectChime,
   speakAsPayal,
@@ -190,7 +190,7 @@ export const CallerScreen: React.FC = () => {
     setIsMuted(false);
 
     const initialGreeting = presetPrompt
-      ? generatePayalChatReply(presetPrompt, dialect, activeCrop).text
+      ? `Namaste! Main Payal hoon. Aapne ${presetPrompt} ke baare mein poocha hai — main abhi check kar rahi hoon.`
       : DIALECT_GREETINGS[dialect];
 
     const initialMessages: TranscriptMessage[] = presetPrompt
@@ -220,7 +220,6 @@ export const CallerScreen: React.FC = () => {
     setTranscriptMessages(initialMessages);
 
     try {
-      // Request microphone permission for live voice input
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         stream.getTracks().forEach((t) => t.stop());
@@ -228,7 +227,6 @@ export const CallerScreen: React.FC = () => {
         console.warn('Microphone permission warning:', micErr);
       }
 
-      // Check if a dedicated Payal HAL LiveKit backend URL is configured via VITE_PAYAL_VOICE_URL
       const remoteSession = await startRemotePayalVoiceSession();
       if (remoteSession) {
         setSessionCredentials(remoteSession);
@@ -239,13 +237,41 @@ export const CallerScreen: React.FC = () => {
           setAgentState('listening');
         }, 3500);
       } else {
-        // Use built-in Payal HAL Voice AI engine (100% Payal, audible in chosen dialect)
         setSessionCredentials(null);
         setIsLocalVoiceCall(true);
         setCallState('connected');
+
+        const firstVoiceReply = presetPrompt
+          ? (
+              await askPayalWithGroq({
+                userText: presetPrompt,
+                dialect,
+                activeCrop,
+                forVoice: true,
+              })
+            ).text
+          : initialGreeting;
+
+        if (presetPrompt) {
+          setTranscriptMessages([
+            {
+              id: generateId(),
+              sender: 'user',
+              text: presetPrompt,
+              timestamp: getCurrentTimestamp(),
+            },
+            {
+              id: generateId(),
+              sender: 'ai',
+              text: firstVoiceReply,
+              timestamp: getCurrentTimestamp(),
+            },
+          ]);
+        }
+
         if (isSpeakerOn) {
-          speakAsPayal({
-            text: initialGreeting,
+          void speakAsPayal({
+            text: firstVoiceReply,
             lang: currentDialect.speechLang,
             onStart: () => setAgentState('speaking'),
             onEnd: () => setAgentState('listening'),
@@ -703,11 +729,15 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
   const isMountedRef = useRef<boolean>(true);
 
   const handleUserUtterance = useCallback(
-    (spokenText: string) => {
+    async (spokenText: string) => {
       const trimmed = spokenText.trim();
       if (!trimmed) return;
 
       unlockPayalAudio();
+      const updatedHistory = [
+        ...transcriptMessages.slice(-6).map((m) => ({ sender: m.sender, text: m.text })),
+      ];
+
       setTranscriptMessages((prev) => [
         ...prev,
         {
@@ -720,34 +750,40 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
 
       setAgentState('thinking');
 
-      setTimeout(() => {
-        if (!isMountedRef.current) return;
-        const reply = generatePayalChatReply(trimmed, dialect, activeCrop);
-        setTranscriptMessages((prev) => [
-          ...prev,
-          {
-            id: generateId(),
-            sender: 'ai',
-            text: reply.text,
-            timestamp: getCurrentTimestamp(),
-          },
-        ]);
+      const reply = await askPayalWithGroq({
+        userText: trimmed,
+        dialect,
+        activeCrop,
+        history: updatedHistory,
+        forVoice: true,
+      });
 
-        if (isSpeakerOn) {
-          speakAsPayal({
-            text: reply.text,
-            lang: speechLang,
-            onStart: () => setAgentState('speaking'),
-            onEnd: () => {
-              if (isMountedRef.current) setAgentState('listening');
-            },
-          });
-        } else {
-          setAgentState('listening');
-        }
-      }, 280);
+      if (!isMountedRef.current) return;
+
+      setTranscriptMessages((prev) => [
+        ...prev,
+        {
+          id: generateId(),
+          sender: 'ai',
+          text: reply.text,
+          timestamp: getCurrentTimestamp(),
+        },
+      ]);
+
+      if (isSpeakerOn) {
+        void speakAsPayal({
+          text: reply.text,
+          lang: speechLang,
+          onStart: () => setAgentState('speaking'),
+          onEnd: () => {
+            if (isMountedRef.current) setAgentState('listening');
+          },
+        });
+      } else {
+        setAgentState('listening');
+      }
     },
-    [dialect, activeCrop, isSpeakerOn, speechLang, setAgentState, setTranscriptMessages]
+    [dialect, activeCrop, isSpeakerOn, speechLang, transcriptMessages, setAgentState, setTranscriptMessages]
   );
 
   useEffect(() => {

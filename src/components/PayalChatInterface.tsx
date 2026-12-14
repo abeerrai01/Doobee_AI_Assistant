@@ -25,10 +25,10 @@ import {
 import {
   DIALECT_GREETINGS,
   SUPPORTED_DIALECTS,
-  generatePayalChatReply,
   simulateLeafDiagnosis,
   simulateSoilCardExtraction,
 } from '../services/payalAgri';
+import { askPayalWithGroq } from '../services/groqAi';
 import {
   classifyLeafImageRemote,
   extractSoilCardRemote,
@@ -132,8 +132,6 @@ export const PayalChatInterface: React.FC<PayalChatInterfaceProps> = ({
         messages.slice(-4).map((m) => ({ sender: m.sender, text: m.text }))
       );
 
-      await new Promise((r) => setTimeout(r, 380));
-
       let aiMsg: PayalChatMessage;
       if (remoteReply?.reply) {
         aiMsg = {
@@ -145,7 +143,13 @@ export const PayalChatInterface: React.FC<PayalChatInterfaceProps> = ({
           quickActions: remoteReply.organic_options?.slice(0, 3),
         };
       } else {
-        aiMsg = generatePayalChatReply(raw, dialect, activeCrop);
+        aiMsg = await askPayalWithGroq({
+          userText: raw,
+          dialect,
+          activeCrop,
+          history: messages.slice(-6).map((m) => ({ sender: m.sender, text: m.text })),
+          forVoice: false,
+        });
       }
 
       setMessages((prev) => [...prev, aiMsg]);
