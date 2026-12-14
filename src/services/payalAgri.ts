@@ -239,12 +239,29 @@ export function simulateSoilCardExtraction(cropHint: string): SoilHealthParams {
   };
 }
 
+export function detectCropInText(raw: string): string | null {
+  const q = raw.toLowerCase();
+  if (/(wheat|gehu|gehun|गेहूं|गेंहू)/i.test(q)) return 'Wheat';
+  if (/(paddy|rice|dhan|dhaan|basmati|धान|चावल)/i.test(q)) return 'Paddy';
+  if (/(mustard|sarson|sarso|सरसों)/i.test(q)) return 'Mustard';
+  if (/(tomato|tamatar|टमाटर)/i.test(q)) return 'Tomato';
+  if (/(cotton|kapas|कपास)/i.test(q)) return 'Cotton';
+  if (/(sugarcane|ganna|गन्ना)/i.test(q)) return 'Sugarcane';
+  if (/(potato|aloo|alu|आलू)/i.test(q)) return 'Potato';
+  if (/(maize|corn|makka|मक्का)/i.test(q)) return 'Maize';
+  if (/(onion|pyaz|pyaaz|प्याज)/i.test(q)) return 'Onion';
+  if (/(soybean|soya|सोयाबीन)/i.test(q)) return 'Soybean';
+  return null;
+}
+
 export function generatePayalChatReply(
   rawQuery: string,
   dialect: DialectCode,
   activeCrop: string = 'Wheat'
 ): PayalChatMessage {
   const q = rawQuery.trim().toLowerCase();
+  const detectedCrop = detectCropInText(rawQuery);
+  const targetCrop = detectedCrop || activeCrop;
   const qNoGreeting = q
     .replace(/^(hi|hello|hey|namaste|namaskar|pranam|ram ram|ok|okay|so|ji)[,\s]+/gi, '')
     .replace(/^(so|well|please|plz)[,\s]+/gi, '')
@@ -269,15 +286,16 @@ export function generatePayalChatReply(
 
   // 1b. Government Farming Schemes (PM-KISAN, PMFBY, KCC, SHC, e-NAM)
   if (/(scheme|yojana|yojna|government|sarkari|subsidy|bima|insurance|pm-kisan|pmkisan|kcc|loan)/i.test(qNoGreeting)) {
+    const cropLabel = detectedCrop ? `${detectedCrop} kheti` : 'aapki kheti';
     return {
       id: generateId(),
       sender: 'ai',
       text: isHindiTone
-        ? `${activeCrop} kheti ke liye mukhya sarkari yojanaein hain: PM-KISAN (₹6,000/saal), PM Fasal Bima Yojana (1.5% Rabi / 2% Kharif premium par bima), Kisan Credit Card (sasta kheti loan), Soil Health Card (muft mitti jaanch), aur e-NAM (online mandi bikri). Apne nazdiki CSC ya Krishi Vigyan Kendra se aavedan karein.`
-        : `Key Indian government schemes for ${activeCrop} farmers: PM-KISAN (₹6,000/year income support), PM Fasal Bima Yojana (crop insurance at 1.5% Rabi / 2% Kharif premium), Kisan Credit Card (low-interest crop loan), Soil Health Card (free NPK soil testing), and e-NAM (digital mandi price discovery).`,
+        ? `${cropLabel} ke liye mukhya sarkari yojanaein hain: PM-KISAN (₹6,000/saal), PM Fasal Bima Yojana (1.5% Rabi / 2% Kharif premium par bima), Kisan Credit Card (sasta kheti loan), Soil Health Card (muft mitti jaanch), aur e-NAM (online mandi bikri). Apne nazdiki CSC ya Krishi Vigyan Kendra se aavedan karein.`
+        : `Key Indian government schemes for ${detectedCrop || 'farmers'}: PM-KISAN (₹6,000/year income support), PM Fasal Bima Yojana (crop insurance at 1.5% Rabi / 2% Kharif premium), Kisan Credit Card (low-interest crop loan), Soil Health Card (free NPK soil testing), and e-NAM (digital mandi price discovery).`,
       timestamp: getCurrentTimestamp(),
       dialect,
-      quickActions: ['Soil Health Card Info', 'Live Wheat Mandi Price', 'Check Leaf Disease'],
+      quickActions: ['Soil Health Card Info', 'Live Mandi Price', 'Check Leaf Disease'],
     };
   }
 
@@ -327,7 +345,7 @@ export function generatePayalChatReply(
         : `Based on Soil Health Card chemistry (N: 218 kg/ha, P: 14.5, K: 195, pH: 7.2), Nitrogen & Zinc are mildly deficient. Here is your ICAR-calibrated stage-wise schedule saving ~₹3,450 per season while reducing chemical runoff.`,
       timestamp: getCurrentTimestamp(),
       dialect,
-      soilCard: { ...SAMPLE_SOIL_CARD, crop: activeCrop },
+      soilCard: { ...SAMPLE_SOIL_CARD, crop: targetCrop },
       quickActions: ['Upload Soil Health Card Photo', 'Organic Compost Alternative', 'Check Irrigation Need'],
     };
   }
@@ -336,7 +354,7 @@ export function generatePayalChatReply(
   if (/(mandi|price|bhav|rate|sell|market|apmc|bech|daam|wheat|paddy|mustard|tomato|cotton)/i.test(q)) {
     const matchedKey =
       Object.keys(MANDI_DATASET).find((k) => q.includes(k.toLowerCase())) ||
-      (MANDI_DATASET[activeCrop] ? activeCrop : 'Wheat');
+      (MANDI_DATASET[targetCrop] ? targetCrop : 'Wheat');
     const mandi = MANDI_DATASET[matchedKey];
 
     return {
@@ -374,14 +392,15 @@ export function generatePayalChatReply(
   }
 
   // 7. Default helpful farming response
+  const topicHint = detectedCrop ? `${detectedCrop} fasal` : 'kheti';
   return {
     id: generateId(),
     sender: 'ai',
     text: isHindiTone
-      ? `Samajh gayi! Aapki ${activeCrop} fasal ke liye main 3 cheezein turant kar sakti hoon:\n1. Patte ki photo dekhkar bimari aur organic dawa batana\n2. Soil Health Card se sahi khad (NPK) matra nikalna\n3. Sentinel-2 NDVI aur aaj ka APMC Mandi bhav batana.\n\nNiche diye gaye quick button ya camera icon ka use karein!`
-      : `Got it! For your ${activeCrop} crop, I can immediately help with:\n• Leaf disease diagnosis (upload a photo or describe symptoms)\n• Soil Health Card OCR & ICAR fertilizer dosing\n• Sentinel-2 10m NDVI health & OpenWeather 4.0 spray windows\n• Live APMC Mandi prices & optimal sell date`,
+      ? `Main Payal hoon — aapki ${topicHint} ke liye main bimari ki pehchan, Soil Health Card NPK dose, sarkari yojanaon aur aaj ke APMC Mandi bhav mein madad kar sakti hoon. Kripya apna sawal thoda aur vistaar se poochiye!`
+      : `I am Payal — for ${detectedCrop || 'your farm'}, I can help with crop diseases, Soil Health Card NPK dosing, government schemes, Sentinel-2 NDVI, and APMC Mandi prices. Please tell me what you need help with!`,
     timestamp: getCurrentTimestamp(),
     dialect,
-    quickActions: ['Check Leaf Disease', 'Analyze Soil Health Card', 'Live Wheat Mandi Price', 'Sentinel-2 NDVI Status'],
+    quickActions: ['Check Leaf Disease', 'Analyze Soil Health Card', 'Live Mandi Price', 'Sentinel-2 NDVI Status'],
   };
 }

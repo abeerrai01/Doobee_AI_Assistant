@@ -48,6 +48,7 @@ import { generateId, getCurrentTimestamp } from '../utils/formatters';
 import {
   DIALECT_GREETINGS,
   SUPPORTED_DIALECTS,
+  detectCropInText,
 } from '../services/payalAgri';
 import { askPayalWithGroq } from '../services/groqAi';
 import {
@@ -524,6 +525,7 @@ export const CallerScreen: React.FC = () => {
             speechLang={currentDialect.speechLang}
             dialectLabel={`${currentDialect.nativeLabel} (${currentDialect.label})`}
             activeCrop={activeCrop}
+            onDetectedCrop={(crop) => setActiveCrop(crop)}
           />
         ) : viewMode === 'chat' ? (
           <PayalChatInterface
@@ -705,6 +707,7 @@ interface LocalPayalVoiceCallUIProps {
   speechLang: string;
   dialectLabel: string;
   activeCrop: string;
+  onDetectedCrop?: (crop: string) => void;
 }
 
 const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
@@ -726,6 +729,7 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
   speechLang,
   dialectLabel,
   activeCrop,
+  onDetectedCrop,
 }) => {
   const [showTranscript, setShowTranscript] = useState<boolean>(false);
   const [quickInput, setQuickInput] = useState<string>('');
@@ -743,6 +747,11 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
     async (spokenText: string) => {
       const trimmed = spokenText.trim();
       if (!trimmed || !isMountedRef.current) return;
+
+      const mentioned = detectCropInText(trimmed);
+      if (mentioned && onDetectedCrop) {
+        onDetectedCrop(mentioned);
+      }
 
       unlockPayalAudio();
       const updatedHistory = [
@@ -794,7 +803,7 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
         setAgentState('listening');
       }
     },
-    [dialect, activeCrop, isSpeakerOn, speechLang, transcriptMessages, setAgentState, setTranscriptMessages]
+    [dialect, activeCrop, isSpeakerOn, speechLang, transcriptMessages, onDetectedCrop, setAgentState, setTranscriptMessages]
   );
 
   handleUtteranceRef.current = handleUserUtterance;
