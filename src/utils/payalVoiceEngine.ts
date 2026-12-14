@@ -1,7 +1,7 @@
 /**
  * Payal Voice Audio Engine
- * Primary TTS: Cartesia Sonic API with configured Payal voice ID
- * Fallback TTS: Browser Web Speech Synthesis (if Cartesia network/CORS fails)
+ * Primary TTS: Cartesia Sonic API (`sonic-latest`) played via unlocked Web AudioContext
+ * Fallback TTS: HTMLAudioElement -> Browser Web Speech Synthesis
  */
 
 const CARTESIA_TTS_URL = 'https://api.cartesia.ai/tts/bytes';
@@ -11,6 +11,7 @@ const CARTESIA_VOICE_ID =
 const CARTESIA_API_KEY = (import.meta as any).env?.VITE_CARTESIA_API_KEY || '';
 
 let sharedAudioCtx: AudioContext | null = null;
+let activeBufferSource: AudioBufferSourceNode | null = null;
 let activeAudioEl: HTMLAudioElement | null = null;
 let activeAudioUrl: string | null = null;
 let activeAbortController: AbortController | null = null;
@@ -21,7 +22,7 @@ function mapSpeechLangToCartesiaLanguage(speechLang: string): string {
   return supported.includes(code) ? code : 'hi';
 }
 
-export function unlockPayalAudio(): void {
+export function unlockPayalAudio(): AudioContext | null {
   try {
     const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
     if (AudioCtx) {
@@ -46,20 +47,21 @@ export function unlockPayalAudio(): void {
   } catch {
     // Ignore speechSynthesis init errors
   }
+
+  return sharedAudioCtx;
 }
 
 export function playConnectChime(): void {
   try {
-    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioCtx) return;
-    if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
-    if (sharedAudioCtx.state === 'suspended') {
-      sharedAudioCtx.resume().catch(() => {});
+    const ctx = unlockPayalAudio();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
     }
 
-    const now = sharedAudioCtx.currentTime;
-    const osc = sharedAudioCtx.createOscillator();
-    const gain = sharedAudioCtx.createGain();
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(523.25, now);
     osc.frequency.exponentialRampToValueAtTime(659.25, now + 0.14);
@@ -67,7 +69,7 @@ export function playConnectChime(): void {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
 
     osc.connect(gain);
-    gain.connect(sharedAudioCtx.destination);
+    gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.26);
   } catch {
@@ -80,6 +82,14 @@ export function stopPayalSpeech(): void {
     if (activeAbortController) {
       activeAbortController.abort();
       activeAbortController = null;
+    }
+    if (activeBufferSource) {
+      activeBufferSource.onended = null;
+      try {
+        activeBufferSource.stop();
+      } catch {}
+      activeBufferSource.disconnect();
+      activeBufferSource = null;
     }
     if (activeAudioEl) {
       activeAudioEl.pause();
@@ -125,7 +135,12 @@ function selectBestVoice(speechLang: string): SpeechSynthesisVoice | null {
   return voices[0] || null;
 }
 
-function speakWithBrowserFallback(cleanText: string, lang: string, onStart?: () => void, onEnd?: () => void): void {
+function speakWithBrowserFallback(
+  cleanText: string,
+  lang: string,
+  onStart?: () => void,
+  onEnd?: () => void
+): void {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
     onEnd?.();
     return;
@@ -170,14 +185,14 @@ function speakWithBrowserFallback(cleanText: string, lang: string, onStart?: () 
   }
 }
 
-async function fetchCartesiaAudioBlob(
+async function fetchCartesiaAudioBuffer(
   transcript: string,
   language: string,
   signal: AbortSignal
-): Promise<Blob | null> {
+): Promise<ArrayBuffer | null> {
   if (!CARTESIA_API_KEY || !CARTESIA_VOICE_ID) return null;
 
-  const models = ['sonic-2', 'sonic-multilingual'];
+  const models = ['sonic-latest', 'sonic-3'];
   for (const modelId of models) {
     try {
       const response = await fetch(CARTESIA_TTS_URL, {
@@ -185,7 +200,6 @@ async function fetchCartesiaAudioBlob(
         signal,
         headers: {
           'Content-Type': 'application/json',
-          'X-API-Key': CARTESIA_API_KEY,
           Authorization: `Bearer ${CARTESIA_API_KEY}`,
           'Cartesia-Version': '2024-06-10',
         },
@@ -206,7 +220,7 @@ async function fetchCartesiaAudioBlob(
       });
 
       if (response.ok) {
-        return await response.blob();
+        return await response.arrayBuffer();
       }
     } catch (err: any) {
       if (err?.name === 'AbortError') return null;
@@ -242,15 +256,46 @@ export async function speakAsPayal({ text, lang, onStart, onEnd }: SpeakOptions)
 
   onStart?.();
 
-  const audioBlob = await fetchCartesiaAudioBlob(cleanText, cartesiaLang, controller.signal);
+  const wavBuffer = await fetchCartesiaAudioBuffer(cleanText, cartesiaLang, controller.signal);
 
   if (controller.signal.aborted) {
     return;
   }
 
-  if (audioBlob && audioBlob.size > 0) {
+  if (wavBuffer && wavBuffer.byteLength > 44) {
+    // 1. Primary: play through unlocked AudioContext (immune to async autoplay blocks)
+    const ctx = unlockPayalAudio();
+    if (ctx) {
+      try {
+        if (ctx.state === 'suspended') {
+          await ctx.resume();
+        }
+        const decoded = await ctx.decodeAudioData(wavBuffer.slice(0));
+        if (controller.signal.aborted) return;
+
+        const source = ctx.createBufferSource();
+        source.buffer = decoded;
+        source.connect(ctx.destination);
+        activeBufferSource = source;
+
+        source.onended = () => {
+          if (activeBufferSource === source) {
+            activeBufferSource = null;
+          }
+          onEnd?.();
+        };
+
+        source.start(0);
+        return;
+      } catch (ctxErr) {
+        console.warn('AudioContext playback fallback to Audio element:', ctxErr);
+      }
+    }
+
+    // 2. Secondary: HTMLAudioElement playback
     try {
-      const url = URL.createObjectURL(audioBlob);
+      const blob = new Blob([wavBuffer], { type: 'audio/wav' });
+      const url = URL.createObjectURL(blob);
       activeAudioUrl = url;
       const audio = new Audio(url);
       audio.volume = 1.0;
@@ -271,14 +316,11 @@ export async function speakAsPayal({ text, lang, onStart, onEnd }: SpeakOptions)
       };
 
       audio.onended = cleanupAndEnd;
-      audio.onerror = () => {
-        cleanupAndEnd();
-      };
-
+      audio.onerror = cleanupAndEnd;
       await audio.play();
       return;
     } catch (playErr) {
-      console.warn('Cartesia audio playback failed, falling back to browser speech:', playErr);
+      console.warn('Cartesia HTMLAudio playback failed, falling back to browser speech:', playErr);
     }
   }
 

@@ -245,10 +245,18 @@ export function generatePayalChatReply(
   activeCrop: string = 'Wheat'
 ): PayalChatMessage {
   const q = rawQuery.trim().toLowerCase();
+  const qNoGreeting = q
+    .replace(/^(hi|hello|hey|namaste|namaskar|pranam|ram ram|ok|okay|so|ji)[,\s]+/gi, '')
+    .replace(/^(so|well|please|plz)[,\s]+/gi, '')
+    .trim();
   const isHindiTone = dialect === 'hi' || dialect === 'bho' || dialect === 'hinglish';
+  const wordCount = q.split(/\s+/).filter(Boolean).length;
 
-  // 1. Greeting
-  if (/^(hi|hello|hey|namaste|namaskar|pranam|kisan|ram ram)/i.test(q)) {
+  // 1. Bare Greeting only (do not hijack full questions that start with "Hello, ...")
+  if (
+    wordCount <= 4 &&
+    /^(hi|hello|hey|namaste|namaskar|pranam|kisan|ram ram)[!.,\s]*$/i.test(q)
+  ) {
     return {
       id: generateId(),
       sender: 'ai',
@@ -256,6 +264,20 @@ export function generatePayalChatReply(
       timestamp: getCurrentTimestamp(),
       dialect,
       quickActions: ['Check Leaf Disease', 'Analyze Soil Health Card', 'Live Wheat Mandi Price', 'Sentinel-2 NDVI Status'],
+    };
+  }
+
+  // 1b. Government Farming Schemes (PM-KISAN, PMFBY, KCC, SHC, e-NAM)
+  if (/(scheme|yojana|yojna|government|sarkari|subsidy|bima|insurance|pm-kisan|pmkisan|kcc|loan)/i.test(qNoGreeting)) {
+    return {
+      id: generateId(),
+      sender: 'ai',
+      text: isHindiTone
+        ? `${activeCrop} kheti ke liye mukhya sarkari yojanaein hain: PM-KISAN (₹6,000/saal), PM Fasal Bima Yojana (1.5% Rabi / 2% Kharif premium par bima), Kisan Credit Card (sasta kheti loan), Soil Health Card (muft mitti jaanch), aur e-NAM (online mandi bikri). Apne nazdiki CSC ya Krishi Vigyan Kendra se aavedan karein.`
+        : `Key Indian government schemes for ${activeCrop} farmers: PM-KISAN (₹6,000/year income support), PM Fasal Bima Yojana (crop insurance at 1.5% Rabi / 2% Kharif premium), Kisan Credit Card (low-interest crop loan), Soil Health Card (free NPK soil testing), and e-NAM (digital mandi price discovery).`,
+      timestamp: getCurrentTimestamp(),
+      dialect,
+      quickActions: ['Soil Health Card Info', 'Live Wheat Mandi Price', 'Check Leaf Disease'],
     };
   }
 
