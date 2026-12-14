@@ -741,12 +741,17 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
   const vadRef = useRef<PayalMicVadListener | null>(null);
   const fallbackRecRef = useRef<any>(null);
   const isMountedRef = useRef<boolean>(true);
+  const turnGenRef = useRef<number>(0);
   const handleUtteranceRef = useRef<(text: string, detectedDialect?: DialectCode, detectedLangName?: string) => void>(() => {});
 
   const handleUserUtterance = useCallback(
     async (spokenText: string, detectedDialect?: DialectCode, detectedLangName?: string) => {
       const trimmed = spokenText.trim();
       if (!trimmed || !isMountedRef.current) return;
+
+      turnGenRef.current += 1;
+      const myGen = turnGenRef.current;
+      stopPayalSpeech();
 
       const mentioned = detectCropInText(trimmed);
       if (mentioned && onDetectedCrop) {
@@ -782,7 +787,7 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
         detectedLangHint: detectedLangName,
       });
 
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current || myGen !== turnGenRef.current) return;
 
       setTranscriptMessages((prev) => [
         ...prev,
@@ -801,9 +806,15 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
         void speakAsPayal({
           text: reply.text,
           lang: turnSpeechLang,
-          onStart: () => setAgentState('speaking'),
+          onStart: () => {
+            if (isMountedRef.current && myGen === turnGenRef.current) {
+              setAgentState('speaking');
+            }
+          },
           onEnd: () => {
-            if (isMountedRef.current) setAgentState('listening');
+            if (isMountedRef.current && myGen === turnGenRef.current) {
+              setAgentState('listening');
+            }
           },
         });
       } else {
@@ -815,7 +826,7 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
 
   handleUtteranceRef.current = handleUserUtterance;
 
-  // Primary Open-Source Whisper Large v3 Turbo + Web Audio VAD Microphone Listener
+  // Primary Open-Source Whisper Large v3 Turbo + Full-Duplex Web Audio VAD Microphone Listener
   useEffect(() => {
     isMountedRef.current = true;
     const useWhisperVad = hasCloudOpenSourceSTT();
@@ -823,19 +834,25 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
     if (useWhisperVad) {
       const vad = new PayalMicVadListener({
         onSpeechStart: () => {
-          if (isMountedRef.current) setIsHearingSpeech(true);
+          if (!isMountedRef.current) return;
+          // Instant barge-in: stop Payal mid-sentence as soon as the farmer speaks
+          turnGenRef.current += 1;
+          stopPayalSpeech();
+          setAgentState('listening');
+          setIsHearingSpeech(true);
         },
         onVolumeChange: (lvl) => {
           if (isMountedRef.current) setMicLevel(lvl);
         },
         onUtteranceCaptured: async (blob) => {
           if (!isMountedRef.current) return;
+          const capturedGen = turnGenRef.current;
           setIsHearingSpeech(false);
           setIsTranscribing(true);
           setAgentState('thinking');
           try {
             const sttResult = await transcribeWithOpenSourceSTT(blob, dialect);
-            if (!isMountedRef.current) return;
+            if (!isMountedRef.current || capturedGen !== turnGenRef.current) return;
             if (sttResult?.text) {
               handleUtteranceRef.current(
                 sttResult.text,
@@ -866,16 +883,19 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
     return undefined;
   }, [dialect, setAgentState]);
 
-  // Pause VAD mic when muted, speaking, thinking, or transcribing (prevents echo)
+  // Keep mic live for full-duplex interruption unless explicitly muted
   useEffect(() => {
-    const shouldPause =
-      isMuted || agentState === 'speaking' || agentState === 'thinking' || isTranscribing;
-    vadRef.current?.setPaused(shouldPause);
-    if (shouldPause) {
+    vadRef.current?.setPaused(isMuted);
+    if (isMuted) {
       setIsHearingSpeech(false);
       setMicLevel(0);
     }
-  }, [isMuted, agentState, isTranscribing]);
+  }, [isMuted]);
+
+  // Inform VAD when Payal is speaking so echo guard applies during barge-in
+  useEffect(() => {
+    vadRef.current?.setAgentSpeaking(agentState === 'speaking');
+  }, [agentState]);
 
   // Browser SpeechRecognition fallback ONLY when no cloud open-source STT key is configured
   useEffect(() => {
@@ -981,17 +1001,17 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
         </div>
 
         <p className="text-xs font-medium text-slate-600 tracking-wide">
-          {agentState === 'speaking'
-            ? 'Payal Speaking (Cartesia)...'
+          {isHearingSpeech
+            ? 'Hearing Your Voice — Speak Naturally...'
+            : agentState === 'speaking'
+            ? 'Payal Speaking (Speak Anytime to Interrupt)...'
             : isTranscribing
-            ? 'Transcribing Indian Speech (Whisper v3 Turbo)...'
+            ? 'Understanding Your Voice...'
             : agentState === 'thinking'
-            ? 'Payal Thinking (Groq)...'
+            ? 'Payal Thinking...'
             : isMuted
             ? 'Microphone Muted'
-            : isHearingSpeech
-            ? 'Hearing Your Voice — Keep Speaking...'
-            : 'Payal Listening — Speak Naturally...'}
+            : 'Live Call Active — Speak Anytime...'}
         </p>
 
         {micError && (

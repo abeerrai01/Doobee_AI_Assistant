@@ -240,6 +240,8 @@ export class PayalMicVadListener {
   private chunks: BlobPart[] = [];
   private rafTimer: number | null = null;
   private isPaused = false;
+  private isAgentSpeaking = false;
+  private bargeInFrames = 0;
   private isSpeakingNow = false;
   private speechStartTs = 0;
   private lastLoudTs = 0;
@@ -247,10 +249,12 @@ export class PayalMicVadListener {
   private mimeType = 'audio/webm';
   private callbacks: VadRecorderCallbacks;
 
-  // Tuned thresholds for laptop/phone mics
+  // Tuned thresholds for full-duplex phone-call responsiveness + echo rejection
   private readonly SPEECH_THRESHOLD = 0.022;
-  private readonly SILENCE_HOLD_MS = 1150;
-  private readonly MIN_SPEECH_MS = 380;
+  private readonly BARGE_IN_THRESHOLD = 0.045;
+  private readonly BARGE_IN_FRAMES_REQUIRED = 3; // ~195ms sustained human voice to interrupt
+  private readonly SILENCE_HOLD_MS = 850;
+  private readonly MIN_SPEECH_MS = 320;
   private readonly MAX_UTTERANCE_MS = 14000;
 
   constructor(callbacks: VadRecorderCallbacks) {
@@ -292,7 +296,15 @@ export class PayalMicVadListener {
       this.cancelActiveRecording();
     }
     if (paused) {
+      this.bargeInFrames = 0;
       this.callbacks.onVolumeChange?.(0);
+    }
+  }
+
+  setAgentSpeaking(speaking: boolean): void {
+    this.isAgentSpeaking = speaking;
+    if (!speaking) {
+      this.bargeInFrames = 0;
     }
   }
 
@@ -323,14 +335,28 @@ export class PayalMicVadListener {
 
         const now = Date.now();
 
-        if (rms >= this.SPEECH_THRESHOLD) {
-          this.lastLoudTs = now;
-          if (!this.isSpeakingNow) {
+        if (!this.isSpeakingNow) {
+          if (this.isAgentSpeaking) {
+            // Require sustained louder voice to barge in while Payal is speaking (echo guard)
+            if (rms >= this.BARGE_IN_THRESHOLD) {
+              this.bargeInFrames += 1;
+              if (this.bargeInFrames >= this.BARGE_IN_FRAMES_REQUIRED) {
+                this.bargeInFrames = 0;
+                this.lastLoudTs = now;
+                this.beginRecording(now);
+              }
+            } else {
+              this.bargeInFrames = 0;
+            }
+          } else if (rms >= this.SPEECH_THRESHOLD) {
+            this.lastLoudTs = now;
             this.beginRecording(now);
           }
-        }
+        } else {
+          if (rms >= this.SPEECH_THRESHOLD) {
+            this.lastLoudTs = now;
+          }
 
-        if (this.isSpeakingNow) {
           const spokenFor = now - this.speechStartTs;
           const silentFor = now - this.lastLoudTs;
 
