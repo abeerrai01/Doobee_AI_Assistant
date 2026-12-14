@@ -351,14 +351,14 @@ export function generatePayalChatReply(
     };
   }
 
-  // 2. Who built / Identity
-  if (/(who are you|who built|kaun ho|what is hal|what is payal|about payal)/i.test(q)) {
+  // 2. Explain HAL App & How to Use
+  if (/(who are you|who built|kaun ho|what is hal|what is payal|about payal|explain.*app|how to use|kaise chalaye|kaise use|app kya hai|app ke baare)/i.test(q)) {
     return {
       id: generateId(),
       sender: 'ai',
       text: isHindiTone
-        ? 'Main Payal hoon, aapki HAL kheti app ki saathi! Isi app mein aap Leaf Scan se patte ki bimari jaanch sakte hain, SHC OCR se mitti card padhwa sakte hain, aur Field Hub tab mein aaj ke mandi bhav aur spray ka sahi samay dekh sakte hain.'
-        : 'I am Payal, your built-in farming companion inside this HAL app! Right here in our app you can scan leaves with Leaf Scan, read your Soil Health Card with SHC OCR, talk to me in any Indian language, and check live mandi rates and spray weather in Field Hub.',
+        ? 'Namaste Kisan ji! Main Payal hoon, HAL kheti app ki voice saathi. Yeh app teen cheezon ko jodkar aapki madad karta hai: Pehla, Space yaani satellite se khet ki hariyali, pani ki zaroorat aur spray ka sahi mausam dekhna; Doosra, Soil yaani mitti jaanch card ke hisab se sahi khad aur organic upay batana jisse kharch kam ho; aur Teesra, Speech yaani bina kuch likhe apni bhasha mein mujhse seedhe baat karna, fasal ki bimari ka ilaaj jaanna aur mandi ke bhav samajhna. Ise chalana bahut aasaan hai: bas Call Payal dabaiye, apni bhasha mein sawal poochiye, screen par likha hua saath-saath padhiye, aur aap phone call ki tarah beech mein bhi bol sakte hain!'
+        : 'Namaste! I am Payal, your voice companion inside the HAL farming app. HAL brings together three things to help you: first, satellite field care to spot crop stress early and find safe morning spray times; second, soil card guidance for balanced organic-first fertilizer that saves money; and third, voice help in any Indian language for crop diseases, mandi prices, and farmer schemes. Using it is super simple: Step 1, tap Call Payal and speak naturally in your own language with zero typing. Step 2, ask any farming question and watch the live transcription on screen. Step 3, talk anytime just like a normal phone call — you can even interrupt mid-sentence to ask a follow-up, and tap End Call when finished!',
       timestamp: getCurrentTimestamp(),
       dialect,
       quickActions: ['Patte peele ho rahe hain', 'Khad kab aur kitni daalein?', 'Aaj ka mandi bhav'],
