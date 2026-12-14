@@ -40,6 +40,11 @@ import {
   stopPayalSpeech,
   unlockPayalAudio,
 } from '../utils/payalVoiceEngine';
+import {
+  PayalMicVadListener,
+  hasCloudOpenSourceSTT,
+  transcribeWithOpenSourceSTT,
+} from '../utils/payalSttEngine';
 
 interface PayalChatInterfaceProps {
   dialect: DialectCode;
@@ -86,6 +91,7 @@ export const PayalChatInterface: React.FC<PayalChatInterfaceProps> = ({
   const leafInputRef = useRef<HTMLInputElement>(null);
   const shcInputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<any>(null);
+  const chatVadRef = useRef<PayalMicVadListener | null>(null);
 
   const currentDialectObj =
     SUPPORTED_DIALECTS.find((d) => d.code === dialect) || SUPPORTED_DIALECTS[0];
@@ -251,9 +257,48 @@ export const PayalChatInterface: React.FC<PayalChatInterfaceProps> = ({
   };
 
   const toggleVoiceDictation = () => {
+    unlockPayalAudio();
+
     if (isDictating) {
-      recognitionRef.current?.stop();
+      if (chatVadRef.current) {
+        chatVadRef.current.flushNow();
+        setTimeout(() => {
+          chatVadRef.current?.destroy();
+          chatVadRef.current = null;
+        }, 250);
+      }
+      try {
+        recognitionRef.current?.stop();
+      } catch {}
       setIsDictating(false);
+      return;
+    }
+
+    if (hasCloudOpenSourceSTT()) {
+      const vad = new PayalMicVadListener({
+        onUtteranceCaptured: async (blob) => {
+          setIsDictating(false);
+          vad.destroy();
+          chatVadRef.current = null;
+          setIsTyping(true);
+          try {
+            const transcript = await transcribeWithOpenSourceSTT(blob, dialect);
+            if (transcript) {
+              await handleSendMessage(transcript);
+            }
+          } finally {
+            setIsTyping(false);
+          }
+        },
+        onError: () => {
+          setIsDictating(false);
+          vad.destroy();
+          chatVadRef.current = null;
+        },
+      });
+      chatVadRef.current = vad;
+      setIsDictating(true);
+      void vad.start();
       return;
     }
 

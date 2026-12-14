@@ -56,6 +56,11 @@ import {
   stopPayalSpeech,
   unlockPayalAudio,
 } from '../utils/payalVoiceEngine';
+import {
+  PayalMicVadListener,
+  hasCloudOpenSourceSTT,
+  transcribeWithOpenSourceSTT,
+} from '../utils/payalSttEngine';
 import blueSphereImg from '../assets/blue-sphere.jpg';
 
 const QUICK_FARM_PROMPTS = [
@@ -724,14 +729,20 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
 }) => {
   const [showTranscript, setShowTranscript] = useState<boolean>(false);
   const [quickInput, setQuickInput] = useState<string>('');
-  const [speechSupported, setSpeechSupported] = useState<boolean>(true);
-  const recognitionRef = useRef<any>(null);
+  const [micLevel, setMicLevel] = useState<number>(0);
+  const [isHearingSpeech, setIsHearingSpeech] = useState<boolean>(false);
+  const [isTranscribing, setIsTranscribing] = useState<boolean>(false);
+  const [micError, setMicError] = useState<string | null>(null);
+
+  const vadRef = useRef<PayalMicVadListener | null>(null);
+  const fallbackRecRef = useRef<any>(null);
   const isMountedRef = useRef<boolean>(true);
+  const handleUtteranceRef = useRef<(text: string) => void>(() => {});
 
   const handleUserUtterance = useCallback(
     async (spokenText: string) => {
       const trimmed = spokenText.trim();
-      if (!trimmed) return;
+      if (!trimmed || !isMountedRef.current) return;
 
       unlockPayalAudio();
       const updatedHistory = [
@@ -786,19 +797,81 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
     [dialect, activeCrop, isSpeakerOn, speechLang, transcriptMessages, setAgentState, setTranscriptMessages]
   );
 
+  handleUtteranceRef.current = handleUserUtterance;
+
+  // Primary Open-Source Whisper Large v3 Turbo + Web Audio VAD Microphone Listener
   useEffect(() => {
     isMountedRef.current = true;
+    const useWhisperVad = hasCloudOpenSourceSTT();
+
+    if (useWhisperVad) {
+      const vad = new PayalMicVadListener({
+        onSpeechStart: () => {
+          if (isMountedRef.current) setIsHearingSpeech(true);
+        },
+        onVolumeChange: (lvl) => {
+          if (isMountedRef.current) setMicLevel(lvl);
+        },
+        onUtteranceCaptured: async (blob) => {
+          if (!isMountedRef.current) return;
+          setIsHearingSpeech(false);
+          setIsTranscribing(true);
+          setAgentState('thinking');
+          try {
+            const text = await transcribeWithOpenSourceSTT(blob, dialect);
+            if (!isMountedRef.current) return;
+            if (text) {
+              handleUtteranceRef.current(text);
+            } else {
+              setAgentState('listening');
+            }
+          } finally {
+            if (isMountedRef.current) setIsTranscribing(false);
+          }
+        },
+        onError: (errMsg) => {
+          if (isMountedRef.current) setMicError(errMsg);
+        },
+      });
+
+      vadRef.current = vad;
+      void vad.start();
+
+      return () => {
+        vad.destroy();
+        vadRef.current = null;
+      };
+    }
+
+    return undefined;
+  }, [dialect, setAgentState]);
+
+  // Pause VAD mic when muted, speaking, thinking, or transcribing (prevents echo)
+  useEffect(() => {
+    const shouldPause =
+      isMuted || agentState === 'speaking' || agentState === 'thinking' || isTranscribing;
+    vadRef.current?.setPaused(shouldPause);
+    if (shouldPause) {
+      setIsHearingSpeech(false);
+      setMicLevel(0);
+    }
+  }, [isMuted, agentState, isTranscribing]);
+
+  // Browser SpeechRecognition fallback ONLY when no cloud open-source STT key is configured
+  useEffect(() => {
+    if (hasCloudOpenSourceSTT()) return;
+
     const SpeechRecognition =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
-      setSpeechSupported(false);
+      setMicError('Add VITE_GROQ_API_KEY in Vercel for open-source Whisper Indian STT');
       return;
     }
 
     if (isMuted || agentState === 'speaking' || agentState === 'thinking') {
       try {
-        recognitionRef.current?.stop();
+        fallbackRecRef.current?.stop();
       } catch {}
       return;
     }
@@ -812,14 +885,10 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
     recognition.onresult = (event: any) => {
       const text = event.results?.[0]?.[0]?.transcript;
       if (text && isMountedRef.current) {
-        handleUserUtterance(text);
+        handleUtteranceRef.current(text);
       }
     };
-
-    recognition.onerror = () => {
-      // Quietly recover when no speech detected
-    };
-
+    recognition.onerror = () => {};
     recognition.onend = () => {
       if (isMountedRef.current && !isMuted && agentState === 'listening') {
         setTimeout(() => {
@@ -832,7 +901,7 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
       }
     };
 
-    recognitionRef.current = recognition;
+    fallbackRecRef.current = recognition;
     try {
       recognition.start();
     } catch {}
@@ -843,14 +912,15 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
         recognition.stop();
       } catch {}
     };
-  }, [isMuted, agentState, speechLang, handleUserUtterance]);
+  }, [isMuted, agentState, speechLang]);
 
   useEffect(() => {
     return () => {
       isMountedRef.current = false;
       stopPayalSpeech();
+      vadRef.current?.destroy();
       try {
-        recognitionRef.current?.stop();
+        fallbackRecRef.current?.stop();
       } catch {}
     };
   }, []);
@@ -861,6 +931,9 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
       return !prev;
     });
   };
+
+  const combinedOrbLevel =
+    agentState === 'speaking' ? audioLevel : Math.max(audioLevel * 0.4, micLevel * 0.9);
 
   return (
     <div className="w-full flex-1 flex flex-col items-center justify-between z-10 pt-2 min-h-0">
@@ -873,7 +946,7 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
           <WhiteOrb
             agentState={agentState}
             callState={callState}
-            audioLevel={audioLevel}
+            audioLevel={combinedOrbLevel}
             onClick={onCenterTap}
             tapCount={tapCount}
             isFullscreen={isFullscreen}
@@ -889,21 +962,35 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
 
         <p className="text-xs font-medium text-slate-600 tracking-wide">
           {agentState === 'speaking'
-            ? 'Payal Speaking...'
+            ? 'Payal Speaking (Cartesia)...'
+            : isTranscribing
+            ? 'Transcribing Indian Speech (Whisper v3 Turbo)...'
             : agentState === 'thinking'
-            ? 'Checking Satellite & Soil...'
+            ? 'Payal Thinking (Groq)...'
             : isMuted
             ? 'Microphone Muted'
-            : 'Payal Listening — Speak Now...'}
+            : isHearingSpeech
+            ? 'Hearing Your Voice — Keep Speaking...'
+            : 'Payal Listening — Speak Naturally...'}
         </p>
 
-        {!speechSupported && (
+        {micError && (
           <p className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-3 py-0.5 inline-block">
-            Browser mic dictation unavailable — type below to hear Payal speak!
+            {micError}
           </p>
         )}
 
-        <div className="flex items-center justify-center gap-2">
+        <div className="flex items-center justify-center gap-2 flex-wrap">
+          {isHearingSpeech && (
+            <button
+              type="button"
+              onClick={() => vadRef.current?.flushNow()}
+              className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-bold cursor-pointer shadow-xs animate-pulse"
+            >
+              <span>Send Voice Now</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setShowTranscript((v) => !v)}
@@ -932,7 +1019,7 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
           onSubmit={(e) => {
             e.preventDefault();
             if (!quickInput.trim()) return;
-            handleUserUtterance(quickInput);
+            void handleUserUtterance(quickInput);
             setQuickInput('');
           }}
           className="w-full flex items-center gap-1.5 pt-1"
@@ -963,25 +1050,30 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
             {isMuted ? (
               <MicOff className="w-5 h-5 text-rose-500" />
             ) : (
-              <Mic className="w-5 h-5 text-emerald-600 animate-pulse" />
+              <Mic className={`w-5 h-5 ${isHearingSpeech ? 'text-amber-500 animate-bounce' : 'text-emerald-600 animate-pulse'}`} />
             )}
-            <span>{isMuted ? 'Microphone Muted' : 'Listening...'}</span>
+            <span>{isMuted ? 'Microphone Muted' : isHearingSpeech ? 'Recording Speech...' : 'Listening...'}</span>
           </button>
 
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-0.5">
-              {[0.4, 0.9, 0.6, 1, 0.5].map((_, idx) => (
+              {[0.4, 0.9, 0.6, 1, 0.5].map((mult, idx) => (
                 <motion.span
                   key={idx}
                   animate={{
-                    height: agentState === 'speaking' ? ['6px', '18px', '6px'] : ['4px', '10px', '4px'],
+                    height:
+                      agentState === 'speaking'
+                        ? ['6px', '18px', '6px']
+                        : isHearingSpeech
+                        ? `${Math.max(5, Math.round(6 + micLevel * 18 * mult))}px`
+                        : ['4px', '10px', '4px'],
                   }}
                   transition={{
-                    duration: 0.5,
-                    repeat: Infinity,
-                    delay: idx * 0.1,
+                    duration: isHearingSpeech ? 0.1 : 0.5,
+                    repeat: isHearingSpeech ? 0 : Infinity,
+                    delay: isHearingSpeech ? 0 : idx * 0.1,
                   }}
-                  className="w-1 bg-emerald-600 rounded-full"
+                  className={`w-1 rounded-full ${isHearingSpeech ? 'bg-amber-500' : 'bg-emerald-600'}`}
                 />
               ))}
             </div>
