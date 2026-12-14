@@ -73,7 +73,7 @@ const QUICK_FARM_PROMPTS = [
 
 export const CallerScreen: React.FC = () => {
   const [viewMode, setViewMode] = useState<AppViewMode>('chat');
-  const [dialect, setDialect] = useState<DialectCode>('hinglish');
+  const [dialect, setDialect] = useState<DialectCode>('auto');
   const [activeCrop, setActiveCrop] = useState<string>('Wheat');
   const [queuedChatPrompt, setQueuedChatPrompt] = useState<string | null>(null);
 
@@ -97,7 +97,7 @@ export const CallerScreen: React.FC = () => {
   const lastTapTimeRef = useRef<number>(0);
 
   const currentDialect =
-    SUPPORTED_DIALECTS.find((d) => d.code === dialect) || SUPPORTED_DIALECTS[1];
+    SUPPORTED_DIALECTS.find((d) => d.code === dialect) || SUPPORTED_DIALECTS[0];
 
   useEffect(() => {
     const handleFsChange = () => {
@@ -741,10 +741,10 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
   const vadRef = useRef<PayalMicVadListener | null>(null);
   const fallbackRecRef = useRef<any>(null);
   const isMountedRef = useRef<boolean>(true);
-  const handleUtteranceRef = useRef<(text: string) => void>(() => {});
+  const handleUtteranceRef = useRef<(text: string, detectedDialect?: DialectCode, detectedLangName?: string) => void>(() => {});
 
   const handleUserUtterance = useCallback(
-    async (spokenText: string) => {
+    async (spokenText: string, detectedDialect?: DialectCode, detectedLangName?: string) => {
       const trimmed = spokenText.trim();
       if (!trimmed || !isMountedRef.current) return;
 
@@ -770,12 +770,16 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
 
       setAgentState('thinking');
 
+      const activeDialectForTurn =
+        dialect === 'auto' && detectedDialect ? detectedDialect : dialect;
+
       const reply = await askPayalWithGroq({
         userText: trimmed,
-        dialect,
+        dialect: activeDialectForTurn,
         activeCrop,
         history: updatedHistory,
         forVoice: true,
+        detectedLangHint: detectedLangName,
       });
 
       if (!isMountedRef.current) return;
@@ -790,10 +794,13 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
         },
       ]);
 
+      const turnSpeechLang =
+        SUPPORTED_DIALECTS.find((d) => d.code === activeDialectForTurn)?.speechLang || speechLang;
+
       if (isSpeakerOn) {
         void speakAsPayal({
           text: reply.text,
-          lang: speechLang,
+          lang: turnSpeechLang,
           onStart: () => setAgentState('speaking'),
           onEnd: () => {
             if (isMountedRef.current) setAgentState('listening');
@@ -827,10 +834,14 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
           setIsTranscribing(true);
           setAgentState('thinking');
           try {
-            const text = await transcribeWithOpenSourceSTT(blob, dialect);
+            const sttResult = await transcribeWithOpenSourceSTT(blob, dialect);
             if (!isMountedRef.current) return;
-            if (text) {
-              handleUtteranceRef.current(text);
+            if (sttResult?.text) {
+              handleUtteranceRef.current(
+                sttResult.text,
+                sttResult.detectedDialect,
+                sttResult.detectedLanguageName
+              );
             } else {
               setAgentState('listening');
             }

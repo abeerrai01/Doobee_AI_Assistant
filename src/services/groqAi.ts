@@ -3,6 +3,7 @@ import {
   MANDI_DATASET,
   SUPPORTED_DIALECTS,
   detectCropInText,
+  detectIndianLanguageFromText,
   generatePayalChatReply,
 } from './payalAgri';
 import { generateId, getCurrentTimestamp } from '../utils/formatters';
@@ -16,17 +17,30 @@ function buildPayalSystemPrompt(
   dialect: DialectCode,
   uiCropHint: string,
   userText: string,
-  forVoice: boolean
+  forVoice: boolean,
+  detectedLangHint?: string
 ): string {
-  const dialectInfo = SUPPORTED_DIALECTS.find((d) => d.code === dialect) || SUPPORTED_DIALECTS[1];
+  const dialectInfo = SUPPORTED_DIALECTS.find((d) => d.code === dialect) || SUPPORTED_DIALECTS[0];
   const mentionedCrop = detectCropInText(userText);
+  const scriptDetected = detectIndianLanguageFromText(userText);
+
+  const languageRule =
+    dialect === 'auto'
+      ? `AUTO-DETECT LANGUAGE: Reply in the EXACT SAME Indian language that the farmer used in their message${
+          scriptDetected
+            ? ` (detected ${scriptDetected.label})`
+            : detectedLangHint
+            ? ` (detected ${detectedLangHint})`
+            : ''
+        }. Use its native script (for example, Telugu script తెలుగు for Telugu, Tamil script தமிழ் for Tamil, Devanagari हिन्दी/मराठी for Hindi/Marathi, Kannada ಕನ್ನಡ for Kannada, Malayalam മലയാളം for Malayalam, Gujarati ગુજરાતી for Gujarati, Punjabi ਪੰਜਾਬੀ for Punjabi, Bengali বাংলা for Bengali, or Hinglish/English if they spoke Hinglish/English).`
+      : `Speak in ${dialectInfo.label} (${dialectInfo.nativeLabel}, region: ${dialectInfo.region}) using its natural native script (unless the farmer explicitly switches to another Indian language, in which case match their language).`;
 
   return `You are Payal, a warm, caring, friendly farming companion talking to a farmer (like a helpful, respectful family member helping an elder farmer / father figure).
 
 Language & Tone:
-- Speak in ${dialectInfo.label} (${dialectInfo.nativeLabel}, region: ${dialectInfo.region}).
-- Be genuinely warm, patient, encouraging, and respectful (e.g., "Namaste Kisan ji", "Bilkul chinta mat kijiye, main aasaan tareeke se bataati hoon").
-- Use SIMPLE, everyday village-friendly words. NO hard scientific jargon, NO Latin disease names, NO technical acronyms like NDVI, EVI, LST, ICAR protocol, NPK ratios, or telemetry unless the farmer asks for them. Say simple things like "mitti ki taqat", "neem ka tel", "subah thande samay chhidkav", "ek liter pani mein...".
+- ${languageRule}
+- Be genuinely warm, patient, encouraging, and respectful (e.g., "Namaste Kisan ji", "Namaskaram", "Bilkul chinta mat kijiye").
+- Use SIMPLE, everyday village-friendly words. NO hard scientific jargon, NO Latin disease names, NO technical acronyms like NDVI, EVI, LST, ICAR protocol, NPK ratios, or telemetry unless the farmer asks for them. Say simple things like "neem oil", "soil strength", "morning spray", "1 liter water".
 
 Universal Farming Scope:
 - Help with ANY crop or farming doubt: grains, vegetables, fruits, pulses, oilseeds, sugarcane, cotton, spices, seed selection, sowing, watering/irrigation, pests, yellow/curling leaves, compost/fertilizers, weather care, storage, mandi selling, livestock/dairy basics, and government farmer schemes.
@@ -54,6 +68,7 @@ export interface GroqTurnInput {
   activeCrop: string;
   history?: { sender: 'ai' | 'user'; text: string }[];
   forVoice?: boolean;
+  detectedLangHint?: string;
 }
 
 function shouldAttachStructuredCard(userText: string): {
@@ -81,8 +96,11 @@ export async function askPayalWithGroq({
   activeCrop,
   history = [],
   forVoice = false,
+  detectedLangHint,
 }: GroqTurnInput): Promise<PayalChatMessage> {
-  const localBaseline = generatePayalChatReply(userText, dialect, activeCrop);
+  const scriptDetected = detectIndianLanguageFromText(userText);
+  const effectiveDialect = dialect === 'auto' && scriptDetected ? scriptDetected.code : dialect;
+  const localBaseline = generatePayalChatReply(userText, effectiveDialect, activeCrop);
   const cardFlags = shouldAttachStructuredCard(userText);
 
   if (!GROQ_API_KEY) {
@@ -92,7 +110,7 @@ export async function askPayalWithGroq({
   const messages = [
     {
       role: 'system',
-      content: buildPayalSystemPrompt(dialect, activeCrop, userText, forVoice),
+      content: buildPayalSystemPrompt(dialect, activeCrop, userText, forVoice, detectedLangHint),
     },
     ...history.slice(-6).map((m) => ({
       role: m.sender === 'user' ? 'user' : 'assistant',

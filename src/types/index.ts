@@ -24,6 +24,7 @@ export type AgentState =
 export type AppViewMode = 'voice' | 'chat' | 'dashboard';
 
 export type DialectCode =
+  | 'auto'
   | 'hi'
   | 'en'
   | 'hinglish'
@@ -32,7 +33,11 @@ export type DialectCode =
   | 'pa'
   | 'ta'
   | 'te'
-  | 'bn';
+  | 'bn'
+  | 'gu'
+  | 'kn'
+  | 'ml'
+  | 'or';
 
 export interface DialectOption {
   code: DialectCode;

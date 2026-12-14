@@ -105,25 +105,35 @@ export const PayalChatInterface: React.FC<PayalChatInterfaceProps> = ({
     }
   }, [messages, isTyping]);
 
-  const speakReply = (text: string) => {
+  const speakReply = (text: string, overrideDialect?: DialectCode) => {
     if (!ttsEnabled) return;
-    speakAsPayal({
+    const targetSpeechLang =
+      SUPPORTED_DIALECTS.find((d) => d.code === (overrideDialect || dialect))?.speechLang ||
+      currentDialectObj.speechLang;
+    void speakAsPayal({
       text,
-      lang: currentDialectObj.speechLang,
+      lang: targetSpeechLang,
     });
   };
 
-  const handleSendMessage = async (textOverride?: string) => {
+  const handleSendMessage = async (
+    textOverride?: string,
+    detectedDialect?: DialectCode,
+    detectedLangName?: string
+  ) => {
     const raw = (textOverride ?? inputValue).trim();
     if (!raw || isTyping) return;
     unlockPayalAudio();
+
+    const activeDialectForTurn =
+      dialect === 'auto' && detectedDialect ? detectedDialect : dialect;
 
     const userMsg: PayalChatMessage = {
       id: generateId(),
       sender: 'user',
       text: raw,
       timestamp: getCurrentTimestamp(),
-      dialect,
+      dialect: activeDialectForTurn,
     };
 
     setMessages((prev) => [...prev, userMsg]);
@@ -145,21 +155,22 @@ export const PayalChatInterface: React.FC<PayalChatInterfaceProps> = ({
           sender: 'ai',
           text: remoteReply.reply,
           timestamp: getCurrentTimestamp(),
-          dialect,
+          dialect: activeDialectForTurn,
           quickActions: remoteReply.organic_options?.slice(0, 3),
         };
       } else {
         aiMsg = await askPayalWithGroq({
           userText: raw,
-          dialect,
+          dialect: activeDialectForTurn,
           activeCrop,
           history: messages.slice(-6).map((m) => ({ sender: m.sender, text: m.text })),
           forVoice: false,
+          detectedLangHint: detectedLangName,
         });
       }
 
       setMessages((prev) => [...prev, aiMsg]);
-      speakReply(aiMsg.text);
+      speakReply(aiMsg.text, activeDialectForTurn);
     } finally {
       setIsTyping(false);
     }
@@ -282,9 +293,13 @@ export const PayalChatInterface: React.FC<PayalChatInterfaceProps> = ({
           chatVadRef.current = null;
           setIsTyping(true);
           try {
-            const transcript = await transcribeWithOpenSourceSTT(blob, dialect);
-            if (transcript) {
-              await handleSendMessage(transcript);
+            const sttResult = await transcribeWithOpenSourceSTT(blob, dialect);
+            if (sttResult?.text) {
+              await handleSendMessage(
+                sttResult.text,
+                sttResult.detectedDialect,
+                sttResult.detectedLanguageName
+              );
             }
           } finally {
             setIsTyping(false);

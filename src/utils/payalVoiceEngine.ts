@@ -4,6 +4,8 @@
  * Fallback TTS: HTMLAudioElement -> Browser Web Speech Synthesis
  */
 
+import { detectIndianLanguageFromText } from '../services/payalAgri';
+
 const CARTESIA_TTS_URL = 'https://api.cartesia.ai/tts/bytes';
 const CARTESIA_VOICE_ID =
   (import.meta as any).env?.VITE_CARTESIA_VOICE_ID ||
@@ -18,7 +20,7 @@ let activeAbortController: AbortController | null = null;
 
 function mapSpeechLangToCartesiaLanguage(speechLang: string): string {
   const code = speechLang.split('-')[0].toLowerCase();
-  const supported = ['en', 'hi', 'pa', 'mr', 'ta', 'te', 'bn'];
+  const supported = ['en', 'hi', 'pa', 'mr', 'ta', 'te', 'bn', 'gu', 'kn', 'ml'];
   return supported.includes(code) ? code : 'hi';
 }
 
@@ -187,14 +189,36 @@ function speakWithBrowserFallback(
 
 async function fetchCartesiaAudioBuffer(
   transcript: string,
-  language: string,
+  language: string | undefined,
   signal: AbortSignal
 ): Promise<ArrayBuffer | null> {
   if (!CARTESIA_API_KEY || !CARTESIA_VOICE_ID) return null;
 
-  const models = ['sonic-latest', 'sonic-3'];
-  for (const modelId of models) {
+  const attempts: Array<{ modelId: string; lang?: string }> = [
+    { modelId: 'sonic-latest', lang: language },
+    { modelId: 'sonic-latest', lang: undefined },
+    { modelId: 'sonic-3', lang: language },
+  ];
+
+  for (const attempt of attempts) {
     try {
+      const bodyPayload: Record<string, any> = {
+        model_id: attempt.modelId,
+        transcript,
+        voice: {
+          mode: 'id',
+          id: CARTESIA_VOICE_ID,
+        },
+        output_format: {
+          container: 'wav',
+          encoding: 'pcm_s16le',
+          sample_rate: 24000,
+        },
+      };
+      if (attempt.lang) {
+        bodyPayload.language = attempt.lang;
+      }
+
       const response = await fetch(CARTESIA_TTS_URL, {
         method: 'POST',
         signal,
@@ -203,20 +227,7 @@ async function fetchCartesiaAudioBuffer(
           Authorization: `Bearer ${CARTESIA_API_KEY}`,
           'Cartesia-Version': '2024-06-10',
         },
-        body: JSON.stringify({
-          model_id: modelId,
-          transcript,
-          voice: {
-            mode: 'id',
-            id: CARTESIA_VOICE_ID,
-          },
-          language,
-          output_format: {
-            container: 'wav',
-            encoding: 'pcm_s16le',
-            sample_rate: 24000,
-          },
-        }),
+        body: JSON.stringify(bodyPayload),
       });
 
       if (response.ok) {
@@ -224,7 +235,7 @@ async function fetchCartesiaAudioBuffer(
       }
     } catch (err: any) {
       if (err?.name === 'AbortError') return null;
-      console.warn(`Cartesia TTS (${modelId}) error:`, err);
+      console.warn(`Cartesia TTS (${attempt.modelId}) error:`, err);
     }
   }
   return null;
@@ -252,7 +263,13 @@ export async function speakAsPayal({ text, lang, onStart, onEnd }: SpeakOptions)
 
   const controller = new AbortController();
   activeAbortController = controller;
-  const cartesiaLang = mapSpeechLangToCartesiaLanguage(lang);
+
+  // Auto-detect Indian script from the actual reply text so Telugu/Tamil/Kannada/etc.
+  // always use their exact Cartesia & speechSynthesis language even in Auto mode.
+  const detectedScript = detectIndianLanguageFromText(cleanText);
+  const resolvedSpeechLang = detectedScript?.speechLang || lang;
+  const cartesiaLang =
+    detectedScript?.cartesiaLang || mapSpeechLangToCartesiaLanguage(resolvedSpeechLang);
 
   onStart?.();
 
@@ -325,6 +342,6 @@ export async function speakAsPayal({ text, lang, onStart, onEnd }: SpeakOptions)
   }
 
   if (!controller.signal.aborted) {
-    speakWithBrowserFallback(cleanText, lang, onStart, onEnd);
+    speakWithBrowserFallback(cleanText, resolvedSpeechLang, onStart, onEnd);
   }
 }

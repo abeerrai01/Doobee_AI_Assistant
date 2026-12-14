@@ -10,18 +10,24 @@ import {
 import { generateId, getCurrentTimestamp } from '../utils/formatters';
 
 export const SUPPORTED_DIALECTS: DialectOption[] = [
+  { code: 'auto', label: 'Any Indian Language (Auto)', nativeLabel: 'Auto (Any Language)', region: 'All Indian Languages', speechLang: 'en-IN' },
   { code: 'hi', label: 'Hindi', nativeLabel: 'हिन्दी', region: 'North & Central India', speechLang: 'hi-IN' },
+  { code: 'te', label: 'Telugu', nativeLabel: 'తెలుగు', region: 'AP & Telangana', speechLang: 'te-IN' },
+  { code: 'ta', label: 'Tamil', nativeLabel: 'தமிழ்', region: 'Tamil Nadu', speechLang: 'ta-IN' },
+  { code: 'kn', label: 'Kannada', nativeLabel: 'ಕನ್ನಡ', region: 'Karnataka', speechLang: 'kn-IN' },
+  { code: 'ml', label: 'Malayalam', nativeLabel: 'മലയാളം', region: 'Kerala', speechLang: 'ml-IN' },
+  { code: 'mr', label: 'Marathi', nativeLabel: 'मराठी', region: 'Maharashtra', speechLang: 'mr-IN' },
+  { code: 'gu', label: 'Gujarati', nativeLabel: 'ગુજરાતી', region: 'Gujarat', speechLang: 'gu-IN' },
+  { code: 'pa', label: 'Punjabi', nativeLabel: 'ਪੰਜਾਬੀ', region: 'Punjab & Haryana', speechLang: 'pa-IN' },
+  { code: 'bn', label: 'Bengali', nativeLabel: 'বাংলা', region: 'West Bengal', speechLang: 'bn-IN' },
+  { code: 'or', label: 'Odia', nativeLabel: 'ଓଡ଼ିଆ', region: 'Odisha', speechLang: 'or-IN' },
+  { code: 'bho', label: 'Bhojpuri', nativeLabel: 'भोजपुरी', region: 'UP & Bihar', speechLang: 'hi-IN' },
   { code: 'hinglish', label: 'Hinglish', nativeLabel: 'Hinglish', region: 'Pan-India', speechLang: 'en-IN' },
   { code: 'en', label: 'English', nativeLabel: 'English', region: 'Pan-India', speechLang: 'en-IN' },
-  { code: 'bho', label: 'Bhojpuri', nativeLabel: 'भोजपुरी', region: 'UP & Bihar', speechLang: 'hi-IN' },
-  { code: 'mr', label: 'Marathi', nativeLabel: 'मराठी', region: 'Maharashtra', speechLang: 'mr-IN' },
-  { code: 'pa', label: 'Punjabi', nativeLabel: 'ਪੰਜਾਬੀ', region: 'Punjab & Haryana', speechLang: 'pa-IN' },
-  { code: 'ta', label: 'Tamil', nativeLabel: 'தமிழ்', region: 'Tamil Nadu', speechLang: 'ta-IN' },
-  { code: 'te', label: 'Telugu', nativeLabel: 'తెలుగు', region: 'AP & Telangana', speechLang: 'te-IN' },
-  { code: 'bn', label: 'Bengali', nativeLabel: 'বাংলা', region: 'West Bengal', speechLang: 'bn-IN' },
 ];
 
 export const DIALECT_GREETINGS: Record<DialectCode, string> = {
+  auto: 'Namaste Kisan ji! Main Payal hoon — aap apni kisi bhi bhasha mein baat kar sakte hain, jaise Hindi, Telugu, Tamil, Marathi, Kannada, Gujarati, Punjabi, Bengali ya English.',
   hi: 'नमस्ते किसान जी! मैं पायल हूँ, आपकी खेती की साथी। फसल, खाद-पानी, कीड़े-बीमारी, मंडी भाव या सरकारी योजना — जो भी पूछना हो, बेझिझक पूछिए!',
   hinglish: 'Namaste Kisan ji! Main Payal hoon, aapki kheti ki saathi. Fasal, khad-pani, keeda-bimari, mandi bhav ya sarkari yojana — koi bhi sawal ho, aaram se poochiye!',
   en: 'Namaste! I am Payal, your friendly farming companion. Ask me anything about any crop, soil, fertilizer, pests, watering, mandi prices, or farmer schemes — I will explain in simple steps!',
@@ -31,7 +37,53 @@ export const DIALECT_GREETINGS: Record<DialectCode, string> = {
   ta: 'வணக்கம் விவசாயி நண்பரே! நான் பாயல், உங்கள் விவசாயத் தோழி. பயிர், உரம், பூச்சி, மண்டி விலை அல்லது அரசு திட்டம் எதுவாக இருந்தாலும் எளிமையாகக் கேளுங்கள்!',
   te: 'నమస్కారం రైతు సోదరా! నేను పాయల్, మీ వ్యవసాయ నేస్తం. పంట, ఎరువులు, పురుగులు, మండి ధర లేదా ప్రభుత్వ పథకాల గురించి ఏదైనా నిస్సంకోచంగా అడగండి!',
   bn: 'নমস্কার কৃষক বন্ধু! আমি পায়েল, আপনার চাষের সাথী। ফসল, সার-জল, পোকামাকড়, বাজার দর বা সরকারি প্রকল্প — যেকোনো প্রশ্ন নির্দ্বিধায় করুন!',
+  gu: 'નમસ્તે ખેડૂત ભાઈ! હું પાયલ છું, તમારી ખેતીની સાથી. પાક, ખાતર, પાણી, જીવાત, બજાર ભાવ કે સરકારી યોજના — કંઈ પણ નિઃસંકોચ પૂછો!',
+  kn: 'ನಮಸ್ಕಾರ ರೈತ ಬಂಧು! ನಾನು ಪಾಯಲ್, ನಿಮ್ಮ ಕೃಷಿ ಗೆಳತಿ. ಬೆಳೆ, ಗೊಬ್ಬರ, ಕೀಟ, ಮಾರುಕಟ್ಟೆ ಬೆಲೆ ಅಥವಾ ಸರ್ಕಾರಿ ಯೋಜನೆ ಬಗ್ಗೆ ಏನಾದರೂ ಕೇಳಿ!',
+  ml: 'നമസ്കാരം കർഷക സുഹൃത്തേ! ഞാൻ പായൽ, നിങ്ങളുടെ കൃഷി കൂട്ടുകാരി. വിള, വളം, കീടം, വിപണി വില അല്ലെങ്കിൽ സർക്കാർ പദ്ധതി — എന്തും ചോദിക്കൂ!',
+  or: 'ନମସ୍କାର ଚାଷୀ ଭାଇ! ମୁଁ ପାୟଲ, ଆପଣଙ୍କ ଚାଷ ସାଥୀ। ଫସଲ, ସାର, ପାଣି, ରୋଗ କିମ୍ବା ସରକାରୀ ଯୋଜନା ବିଷୟରେ ଯାହା ପଚାରିବାକୁ ଚାହାନ୍ତି ପଚାରନ୍ତୁ!',
 };
+
+export interface DetectedLanguageInfo {
+  code: DialectCode;
+  cartesiaLang: string;
+  speechLang: string;
+  label: string;
+}
+
+/**
+ * Detects Indian language from Unicode script characters in text so TTS and LLM
+ * automatically match whatever Indian language is spoken or written.
+ */
+export function detectIndianLanguageFromText(text: string): DetectedLanguageInfo | null {
+  if (/[\u0C00-\u0C7F]/.test(text)) {
+    return { code: 'te', cartesiaLang: 'te', speechLang: 'te-IN', label: 'Telugu (తెలుగు)' };
+  }
+  if (/[\u0B80-\u0BFF]/.test(text)) {
+    return { code: 'ta', cartesiaLang: 'ta', speechLang: 'ta-IN', label: 'Tamil (தமிழ்)' };
+  }
+  if (/[\u0C80-\u0CFF]/.test(text)) {
+    return { code: 'kn', cartesiaLang: 'kn', speechLang: 'kn-IN', label: 'Kannada (ಕನ್ನಡ)' };
+  }
+  if (/[\u0D00-\u0D7F]/.test(text)) {
+    return { code: 'ml', cartesiaLang: 'ml', speechLang: 'ml-IN', label: 'Malayalam (മലയാളം)' };
+  }
+  if (/[\u0A80-\u0AFF]/.test(text)) {
+    return { code: 'gu', cartesiaLang: 'gu', speechLang: 'gu-IN', label: 'Gujarati (ગુજરાતી)' };
+  }
+  if (/[\u0A00-\u0A7F]/.test(text)) {
+    return { code: 'pa', cartesiaLang: 'pa', speechLang: 'pa-IN', label: 'Punjabi (ਪੰਜਾਬੀ)' };
+  }
+  if (/[\u0980-\u09FF]/.test(text)) {
+    return { code: 'bn', cartesiaLang: 'bn', speechLang: 'bn-IN', label: 'Bengali (বাংলা)' };
+  }
+  if (/[\u0B00-\u0B7F]/.test(text)) {
+    return { code: 'or', cartesiaLang: 'hi', speechLang: 'or-IN', label: 'Odia (ଓଡ଼ିଆ)' };
+  }
+  if (/[\u0900-\u097F]/.test(text)) {
+    return { code: 'hi', cartesiaLang: 'hi', speechLang: 'hi-IN', label: 'Hindi / Marathi (देवनागरी)' };
+  }
+  return null;
+}
 
 export const HAL_MODULES: AgritechModuleInfo[] = [
   {

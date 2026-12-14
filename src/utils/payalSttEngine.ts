@@ -30,10 +30,58 @@ export function mapDialectToWhisperLang(dialect: DialectCode): string | undefine
       return 'te';
     case 'bn':
       return 'bn';
+    case 'gu':
+      return 'gu';
+    case 'kn':
+      return 'kn';
+    case 'ml':
+      return 'ml';
+    case 'or':
+      return 'or';
+    case 'auto':
     case 'hinglish':
     default:
       return undefined;
   }
+}
+
+export interface SttResult {
+  text: string;
+  detectedDialect?: DialectCode;
+  detectedLanguageName?: string;
+}
+
+function mapWhisperLanguageNameToDialect(langName?: string): DialectCode | undefined {
+  if (!langName) return undefined;
+  const lower = langName.trim().toLowerCase();
+  const map: Record<string, DialectCode> = {
+    telugu: 'te',
+    te: 'te',
+    tamil: 'ta',
+    ta: 'ta',
+    kannada: 'kn',
+    kn: 'kn',
+    malayalam: 'ml',
+    ml: 'ml',
+    gujarati: 'gu',
+    gu: 'gu',
+    marathi: 'mr',
+    mr: 'mr',
+    punjabi: 'pa',
+    panjabi: 'pa',
+    pa: 'pa',
+    bengali: 'bn',
+    bangla: 'bn',
+    bn: 'bn',
+    odia: 'or',
+    oriya: 'or',
+    or: 'or',
+    hindi: 'hi',
+    hi: 'hi',
+    english: 'en',
+    en: 'en',
+  };
+  return map[lower];
 }
 
 export function getSupportedRecordingMimeType(): string {
@@ -76,12 +124,12 @@ function isLikelySilenceHallucination(text: string): boolean {
 
 /**
  * Transcribes a recorded audio Blob using open-source OpenAI Whisper Large v3 Turbo via Groq
- * (or optional VITE_STT_API_URL endpoint).
+ * (or optional VITE_STT_API_URL endpoint), returning both text and auto-detected language.
  */
 export async function transcribeWithOpenSourceSTT(
   audioBlob: Blob,
   dialect: DialectCode
-): Promise<string | null> {
+): Promise<SttResult | null> {
   if (!audioBlob || audioBlob.size < 1200) {
     return null;
   }
@@ -102,7 +150,13 @@ export async function transcribeWithOpenSourceSTT(
       if (res.ok) {
         const data = await res.json();
         const text = (data?.text || data?.transcript || '').trim();
-        if (text && !isLikelySilenceHallucination(text)) return text;
+        if (text && !isLikelySilenceHallucination(text)) {
+          return {
+            text,
+            detectedDialect: mapWhisperLanguageNameToDialect(data?.language),
+            detectedLanguageName: data?.language,
+          };
+        }
       }
     } catch (err) {
       console.warn('Custom STT endpoint error, falling back to Groq Whisper:', err);
@@ -119,9 +173,15 @@ export async function transcribeWithOpenSourceSTT(
       const formData = new FormData();
       formData.append('file', file);
       formData.append('model', model);
-      formData.append('response_format', 'json');
+      formData.append('response_format', 'verbose_json');
       formData.append('temperature', '0');
-      formData.append('prompt', AGRI_STT_PROMPT);
+      // Only add Hinglish agricultural prompt when dialect is explicitly Hindi/Hinglish/Bhojpuri;
+      // in Auto or Telugu/Tamil/etc. keep prompt neutral so Whisper never biases away from regional script.
+      if (dialect === 'hi' || dialect === 'hinglish' || dialect === 'bho') {
+        formData.append('prompt', AGRI_STT_PROMPT);
+      } else {
+        formData.append('prompt', 'Agriculture, farming, crop.');
+      }
       if (isoLang) {
         formData.append('language', isoLang);
       }
@@ -141,7 +201,11 @@ export async function transcribeWithOpenSourceSTT(
       const data = await response.json();
       const transcript = (data?.text || '').trim();
       if (transcript && !isLikelySilenceHallucination(transcript)) {
-        return transcript;
+        return {
+          text: transcript,
+          detectedDialect: isoLang ? dialect : mapWhisperLanguageNameToDialect(data?.language),
+          detectedLanguageName: data?.language,
+        };
       }
       return null;
     } catch (err) {
