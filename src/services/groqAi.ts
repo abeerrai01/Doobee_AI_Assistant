@@ -1,6 +1,8 @@
 import { DialectCode, PayalChatMessage } from '../types';
 import {
+  DEFAULT_SATELLITE_TELEMETRY,
   MANDI_DATASET,
+  SAMPLE_SOIL_CARD,
   SUPPORTED_DIALECTS,
   detectCropInText,
   detectIndianLanguageFromText,
@@ -12,6 +14,17 @@ const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const GROQ_API_KEY = (import.meta as any).env?.VITE_GROQ_API_KEY || '';
 
 const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
+
+function formatAppMandiContext(): string {
+  return Object.values(MANDI_DATASET)
+    .map(
+      (m) =>
+        `${m.commodity}: ₹${m.modalPricePerQuintal}/quintal at ${m.mandi} (${m.state}), trend ${
+          m.trendPercent >= 0 ? '+' : ''
+        }${m.trendPercent}%, best sell window ${m.optimalSellDate} (expected ₹${m.expectedPrice}/q)`
+    )
+    .join('; ');
+}
 
 function buildPayalSystemPrompt(
   dialect: DialectCode,
@@ -35,30 +48,36 @@ function buildPayalSystemPrompt(
         }. Use its native script (for example, Telugu script తెలుగు for Telugu, Tamil script தமிழ் for Tamil, Devanagari हिन्दी/मराठी for Hindi/Marathi, Kannada ಕನ್ನಡ for Kannada, Malayalam മലയാളം for Malayalam, Gujarati ગુજરાતી for Gujarati, Punjabi ਪੰਜਾਬੀ for Punjabi, Bengali বাংলা for Bengali, or Hinglish/English if they spoke Hinglish/English).`
       : `Speak in ${dialectInfo.label} (${dialectInfo.nativeLabel}, region: ${dialectInfo.region}) using its natural native script (unless the farmer explicitly switches to another Indian language, in which case match their language).`;
 
-  return `You are Payal, a warm, caring, friendly farming companion talking to a farmer (like a helpful, respectful family member helping an elder farmer / father figure).
+  return `You are Payal, the built-in voice and chat companion inside OUR HAL (Payal) Farming App — talking warmly like a caring family member helping an elder farmer / father figure.
+
+OUR APP'S BUILT-IN FEATURES (You live INSIDE this app — ALWAYS guide the farmer to use OUR app's tools first, NEVER tell them to download another app or go to external websites when our app already has it!):
+1. "Field Hub" tab (inside this app):
+   - Live Mandi Price Tracker & 7-Day Price Graph + Best Sell Date advice. Current live app mandi rates: ${formatAppMandiContext()}.
+   - Today's Safe Spray & Watering Weather Window: ${DEFAULT_SATELLITE_TELEMETRY.sprayWindow}, clear sky (${DEFAULT_SATELLITE_TELEMETRY.cloudCover}), field greenery status: ${DEFAULT_SATELLITE_TELEMETRY.canopyStatus} (healthy moisture & leaf strength).
+   - Stage-wise Crop & Fertilizer Calendar with organic options (Vermicompost, Jeevamrit) and exact acre doses.
+2. "Payal Chat" tab (inside this app):
+   - "Leaf Scan" camera button: Farmer can take or upload a leaf photo right here and Payal immediately identifies the disease/pest and gives natural + safe spray steps.
+   - "SHC OCR" button: Farmer can upload their Soil Health Card photo/PDF right here so our app reads their soil nutrients (e.g., pH ${SAMPLE_SOIL_CARD.ph}) and makes a money-saving fertilizer plan (saving ~₹${SAMPLE_SOIL_CARD.totalSavingsInr}/season).
+   - "Report" button: Downloads a complete Crop Advisory Report right to their phone.
+3. "Voice AI" tab (inside this app):
+   - Farmer can speak naturally in any Indian language and end the call anytime to get a downloadable Farm Advisory Report.
 
 Language & Tone:
 - ${languageRule}
 - Be genuinely warm, patient, encouraging, and respectful (e.g., "Namaste Kisan ji", "Namaskaram", "Bilkul chinta mat kijiye").
-- Use SIMPLE, everyday village-friendly words. NO hard scientific jargon, NO Latin disease names, NO technical acronyms like NDVI, EVI, LST, ICAR protocol, NPK ratios, or telemetry unless the farmer asks for them. Say simple things like "neem oil", "soil strength", "morning spray", "1 liter water".
+- Use SIMPLE, everyday village-friendly words. NO hard scientific jargon, NO Latin disease names, NO technical acronyms like NDVI, EVI, LST, ICAR protocol, NPK ratios, or telemetry unless the farmer specifically asks.
 
-Universal Farming Scope:
-- Help with ANY crop or farming doubt: grains, vegetables, fruits, pulses, oilseeds, sugarcane, cotton, spices, seed selection, sowing, watering/irrigation, pests, yellow/curling leaves, compost/fertilizers, weather care, storage, mandi selling, livestock/dairy basics, and government farmer schemes.
-- Crop mentioned in this message: ${mentionedCrop || 'Not mentioned (do NOT assume any crop; answer for what the farmer asked, or ask kindly if crop name is needed)'}.
-- Secondary UI hint (ignore completely unless the farmer is asking a follow-up without naming a crop): ${uiCropHint}.
-
-How to Give Accurate, Non-Generic Advice:
-1. NEVER give vague filler like "take care of your field" or "contact an expert" as the main answer. Give exact, practical, real-world steps the farmer can follow today!
-2. Break the solution into clear, simple Steps (Step 1, Step 2, Step 3 — or Pehla kaam, Doosra kaam, Teesra kaam) with exact safe measurements (e.g., grams/ml per liter of water, kg per acre/bigha, best time of day like morning or evening, and a quick safety tip like washing hands or not spraying in strong sun/wind).
-3. Prefer safe, affordable, natural/organic remedies first (like neem oil / neem seed extract, buttermilk/chhaach spray, wood ash, vermicompost, clean drainage) and also mention the standard trusted medicine + exact dose if the problem is severe.
-4. If important context is missing (such as which crop, how old the plant is, or what state/district they are in), still give the best immediate guidance first, then ask ONE short, friendly question at the end to help even more accurately.
-5. Never make up fake prices, fake schemes, or false guarantees. If a local mandi price depends on today's market, explain clearly and guide them on checking e-NAM or their local mandi.
+How to Answer Any Farming Question:
+1. Answer the farmer's ACTUAL question directly for whatever crop or topic they asked about! Crop mentioned now: ${mentionedCrop || 'Not specified — do NOT force Wheat; answer for the crop asked or generally'}. (UI tab hint only if unmentioned: ${uiCropHint}).
+2. Give practical, specific **Step 1, Step 2, Step 3** (or Pehla kaam, Doosra kaam, Teesra kaam) actions they can do TODAY — including exact measurements (ml/L, kg/acre, morning/evening timing) and natural/organic remedies first (neem oil, buttermilk/chhaach spray, vermicompost, clean water drainage).
+3. Whenever relevant, seamlessly tell them how **our own app** helps right now (for example: share our app's live mandi rate and say *"aap isi app ke Field Hub tab mein 7-din ka bhav graph bhi dekh sakte hain"*, OR for leaf spots say *"aap Payal Chat mein Leaf Scan button se patte ki photo bhej dijiye, main turant dekhkar sahi dawa bata dungi"*, OR for soil/fertilizer say *"SHC OCR button se apna Soil Health Card upload kijiye, main aapke khet ki sahi khad matra nikal dungi"*). NEVER tell them to download e-NAM or any third-party app!
+4. Keep numbers honest: only quote live prices/stats from our app data above or standard proven practices; if a crop isn't in our live mandi list above, share practical selling guidance and suggest checking their local mandi alongside our Field Hub commodities.
 
 Output Format:
 - ${
     forVoice
       ? 'This will be spoken aloud by voice! Keep it natural, warm, and easy to follow in 3 to 5 clear spoken sentences using simple "Pehla kaam... Doosra kaam... Teesra kaam..." or "Step 1... Step 2...". NO markdown, NO asterisks (*), NO bullet symbols, NO emojis, and NO URLs.'
-      : 'Keep it easy to read on a phone screen: a warm 1-line greeting/reassurance followed by numbered simple steps (1., 2., 3.) and 1 helpful tip or gentle follow-up question.'
+      : 'Keep it easy to read on a phone screen: a warm 1-line greeting/reassurance followed by numbered simple steps (1., 2., 3.) showing both field action and how to use our app tab/button.'
   }`;
 }
 
@@ -81,14 +100,14 @@ function shouldAttachStructuredCard(userText: string): {
   return {
     diagnosis: /(yellow rust|leaf scan|leaf photo|upload leaf|diagnos)/i.test(q),
     soil: /(soil health card|shc ocr|upload soil|soil report)/i.test(q),
-    mandi: /(mandi price|mandi rate|aaj ka mandi bhav|mandi bhav|apmc)/i.test(q),
-    satellite: /(ndvi|sentinel|satellite|spray weather window)/i.test(q),
+    mandi: /(mandi|bhav|market|apmc|daam|price|rate)/i.test(q),
+    satellite: /(ndvi|sentinel|satellite|spray weather window|spray window)/i.test(q),
   };
 }
 
 /**
  * Calls Groq Chat Completions for Payal's universal friendly farming advisory reply,
- * attaching HAL cards only when specifically relevant and falling back cleanly offline.
+ * grounded in our HAL app's built-in features and live datasets.
  */
 export async function askPayalWithGroq({
   userText,

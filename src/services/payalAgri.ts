@@ -357,20 +357,20 @@ export function generatePayalChatReply(
       id: generateId(),
       sender: 'ai',
       text: isHindiTone
-        ? 'Main Payal hoon — HAL (Harvest Advisory with Linguistic Intelligence) ki Krishi Sakhi AI! Main Sentinel-2 satellite data, Soil Health Card OCR aur ICAR guidelines ko jodkar aapki bhasha mein kheti ki sahi salah deti hoon.'
-        : 'I am Payal, the Krishi Sakhi AI of HAL (Harvest Advisory with Linguistic Intelligence). I unify Sentinel-2 10m satellite telemetry, Soil Health Card OCR chemistry, ICAR fertilizer schedules, and live APMC mandi trends in 8+ Indian dialects.',
+        ? 'Main Payal hoon, aapki HAL kheti app ki saathi! Isi app mein aap Leaf Scan se patte ki bimari jaanch sakte hain, SHC OCR se mitti card padhwa sakte hain, aur Field Hub tab mein aaj ke mandi bhav aur spray ka sahi samay dekh sakte hain.'
+        : 'I am Payal, your built-in farming companion inside this HAL app! Right here in our app you can scan leaves with Leaf Scan, read your Soil Health Card with SHC OCR, talk to me in any Indian language, and check live mandi rates and spray weather in Field Hub.',
       timestamp: getCurrentTimestamp(),
       dialect,
-      quickActions: ['Check Leaf Disease', 'Soil NPK Schedule', 'Today Mandi Rate'],
+      quickActions: ['Patte peele ho rahe hain', 'Khad kab aur kitni daalein?', 'Aaj ka mandi bhav'],
     };
   }
 
   // 3. Disease / Pest query
-  if (/(yellow|rust|peela|pila|spot|blight|pest|keeda|keet|bimari|disease|leaf|patta|fungus|blast)/i.test(q)) {
+  if (/(yellow|rust|peela|pila|spot|blight|pest|keeda|keet|bimari|disease|leaf|patta|patte|fungus|blast)/i.test(q)) {
     const diag =
-      q.includes('tomato') || q.includes('potato') || q.includes('blight')
+      q.includes('tomato') || q.includes('tamatar') || q.includes('potato') || q.includes('aloo') || q.includes('blight')
         ? SAMPLE_DISEASE_DIAGNOSES.blight
-        : q.includes('paddy') || q.includes('rice') || q.includes('blast')
+        : q.includes('paddy') || q.includes('rice') || q.includes('dhan') || q.includes('chawal') || q.includes('chaawal') || q.includes('blast')
         ? SAMPLE_DISEASE_DIAGNOSES.blast
         : SAMPLE_DISEASE_DIAGNOSES.rust;
 
@@ -378,12 +378,12 @@ export function generatePayalChatReply(
       id: generateId(),
       sender: 'ai',
       text: isHindiTone
-        ? `Aapki ${diag.crop} ki fasal mein ${diag.diagnosis} ke lakshan dikh rahe hain. Pehle organic upay (5% Neem/NSKE ya Trichoderma) apnayein — spray ka sahi samay subah 6 se 10:30 baje hai.`
-        : `Detected likely ${diag.diagnosis} on ${diag.crop} (${(diag.confidence * 100).toFixed(1)}% confidence). Following HAL's organic-first ICAR protocol, start with bio-control and spray during calm morning hours.`,
+        ? `Chinta mat kijiye! ${diag.crop} mein yeh dikkat aksar bimari ya keede se hoti hai. Step 1: Isi app ke Payal Chat mein Leaf Scan camera button se patte ki photo bhejein taaki pakki jaanch ho sake. Step 2: Shuruat mein 5 ml neem tel ek liter pani mein milakar subah 6 se 10 baje ke beech chhidkav karein. Step 3: Khet mein zyada pani jama na hone dein.`
+        : `Do not worry! Here are simple steps for ${diag.crop}: 1. Tap the Leaf Scan camera button in Payal Chat inside this app so I can check the exact leaf photo. 2. Mix 5 ml neem oil per liter of water and spray in the cool morning hours (6–10 AM). 3. Keep extra standing water drained from the field.`,
       timestamp: getCurrentTimestamp(),
       dialect,
       diagnosisCard: diag,
-      quickActions: ['Best Spray Weather Window', 'Upload Leaf Photo', 'Preventive Urea Dose'],
+      quickActions: ['Upload Leaf Photo', 'Best Spray Weather Window', 'Khad kab aur kitni daalein?'],
     };
   }
 
@@ -393,17 +393,17 @@ export function generatePayalChatReply(
       id: generateId(),
       sender: 'ai',
       text: isHindiTone
-        ? `Mitti ki jaanch ke mutabik Nitrogen (218 kg/ha) aur Organic Carbon (0.44%) thoda kam hai, aur pH 7.2 bilkul santulit hai. Zaroorat se zyada Urea mat daalein — niche ICAR stage-wise calendar diya gaya hai jisse ₹3,450 tak kharch bachega.`
-        : `Based on Soil Health Card chemistry (N: 218 kg/ha, P: 14.5, K: 195, pH: 7.2), Nitrogen & Zinc are mildly deficient. Here is your ICAR-calibrated stage-wise schedule saving ~₹3,450 per season while reducing chemical runoff.`,
+        ? `Sahi khad daalne ke 3 aasaan kadam: Step 1: Isi app ke Payal Chat mein SHC OCR button dabakar apna Soil Health Card scan karein. Step 2: Ek baar mein zyada Urea na daalein — aadha buwai par aur baaki 21 se 45 din mein baant kar daalein, aur saath mein gobar ya vermicompost zaroor milayein. Step 3: Poora khad calendar dekhne ke liye isi app ka Field Hub tab kholein.`
+        : `Here are 3 simple fertilizer steps: 1. Tap the SHC OCR button in Payal Chat inside this app to scan your Soil Health Card. 2. Split Urea across sowing and 21–45 days instead of dumping it all at once, and mix in vermicompost or farmyard manure. 3. Open our Field Hub tab to see the full stage-wise fertilizer plan.`,
       timestamp: getCurrentTimestamp(),
       dialect,
       soilCard: { ...SAMPLE_SOIL_CARD, crop: targetCrop },
-      quickActions: ['Upload Soil Health Card Photo', 'Organic Compost Alternative', 'Check Irrigation Need'],
+      quickActions: ['Upload Soil Health Card Photo', 'Aaj ka mandi bhav'],
     };
   }
 
   // 5. Mandi / Price / Market / Sell
-  if (/(mandi|price|bhav|rate|sell|market|apmc|bech|daam|wheat|paddy|mustard|tomato|cotton)/i.test(q)) {
+  if (/(mandi|price|bhav|rate|sell|market|apmc|bech|daam|wheat|paddy|rice|chawal|chaawal|dhan|mustard|tomato|cotton)/i.test(q)) {
     const matchedKey =
       Object.keys(MANDI_DATASET).find((k) => q.includes(k.toLowerCase())) ||
       (MANDI_DATASET[targetCrop] ? targetCrop : 'Wheat');
@@ -413,12 +413,12 @@ export function generatePayalChatReply(
       id: generateId(),
       sender: 'ai',
       text: isHindiTone
-        ? `${mandi.mandi} mein ${mandi.commodity} ka modal bhav ₹${mandi.modalPricePerQuintal}/quintal chal raha hai (${mandi.trendPercent >= 0 ? '+' : ''}${mandi.trendPercent}%). HAL prediction ke hisab se "${mandi.optimalSellDate}" bechna sabse faydemand rahega.`
-        : `Live APMC discovery for ${mandi.commodity} at ${mandi.mandi}: ₹${mandi.modalPricePerQuintal}/quintal. Optimal selling window: ${mandi.optimalSellDate} (projected ₹${mandi.expectedPrice}/q).`,
+        ? `Hamari app ke Field Hub mein aaj ${mandi.commodity} ka mandi bhav ${mandi.mandi} mein ₹${mandi.modalPricePerQuintal} prati quintal chal raha hai. Behtar daam ke liye ${mandi.optimalSellDate} ke aaspaas bechna accha rahega (ummid ₹${mandi.expectedPrice}/quintal). Aap isi app ke Field Hub tab mein 7-din ka bhav graph aur doosri faslon ka rate bhi dekh sakte hain!`
+        : `Right here in our app's Field Hub, ${mandi.commodity} at ${mandi.mandi} is ₹${mandi.modalPricePerQuintal}/quintal today. Best time to sell is around ${mandi.optimalSellDate} (expected ₹${mandi.expectedPrice}/quintal). Open the Field Hub tab in this app to see the 7-day trend and compare other crops!`,
       timestamp: getCurrentTimestamp(),
       dialect,
       mandiCard: mandi,
-      quickActions: ['Compare Wheat vs Mustard', 'Check Harvest Moisture', 'Nearby APMC Mandis'],
+      quickActions: ['Best Spray Weather Window', 'Kisan sarkari yojana'],
     };
   }
 
