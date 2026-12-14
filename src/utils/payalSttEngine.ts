@@ -4,20 +4,25 @@ const GROQ_STT_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
 const GROQ_API_KEY = (import.meta as any).env?.VITE_GROQ_API_KEY || '';
 const CUSTOM_STT_URL = (import.meta as any).env?.VITE_STT_API_URL || '';
 
-const WHISPER_MODELS = ['whisper-large-v3-turbo', 'whisper-large-v3'];
+// Full whisper-large-v3 is much more accurate on Indian accents and regional languages than turbo
+const WHISPER_MODELS = ['whisper-large-v3', 'whisper-large-v3-turbo'];
 
-const AGRI_STT_PROMPT =
-  'Payal, HAL, Krishi Sakhi, Kisan, fasal, gehu, dhan, sarson, tamatar, kapas, yellow rust, blight, blast, mitti, Soil Health Card, NPK, urea, DAP, potash, pH, NDVI, mandi, bhav, quintal, sinchai, spray.';
+const AGRI_STT_PROMPTS: Partial<Record<DialectCode, string>> = {
+  hi: 'पायल, किसान, फसल, गेहूँ, धान, सरसों, गन्ना, आलू, टमाटर, खाद, यूरिया, मंडी भाव, सिंचाई, सरकारी योजना।',
+  hinglish: 'Payal, Kisan, fasal, gehu, dhan, sarson, ganna, aloo, tamatar, khad, urea, mandi bhav, spray, government scheme.',
+  en: 'Payal, farmer, crop, wheat, paddy, rice, mustard, sugarcane, potato, tomato, fertilizer, mandi price, irrigation, scheme.',
+  te: 'పాయల్, రైతు, పంట, వరి, గోధుమ, పత్తి, మిరప, ఎరువులు, మండి ధర, నీటిపారుదల, ప్రభుత్వ పథకం.',
+  ta: 'பாயல், விவசாயி, பயிர், நெல், கோதுமை, பருத்தி, உரம், மண்டி விலை, நீர்ப்பாசனம்.',
+  mr: 'पायल, शेतकरी, पीक, गहू, तांदूळ, कापूस, ऊस, खत, बाजारभाव, सिंचन.',
+};
 
-/**
- * Maps HAL dialect code to ISO-639-1 for Whisper.
- * Returns undefined for Hinglish so Whisper auto-handles code-switched Hindi + English.
- */
 export function mapDialectToWhisperLang(dialect: DialectCode): string | undefined {
   switch (dialect) {
     case 'hi':
     case 'bho':
-      return 'hi';
+    case 'hinglish':
+      // Passing 'hi' for Hindi/Bhojpuri/Hinglish prevents random Urdu/Welsh/English mis-detection
+      return dialect === 'hinglish' ? undefined : 'hi';
     case 'en':
       return 'en';
     case 'mr':
@@ -39,7 +44,6 @@ export function mapDialectToWhisperLang(dialect: DialectCode): string | undefine
     case 'or':
       return 'or';
     case 'auto':
-    case 'hinglish':
     default:
       return undefined;
   }
@@ -78,32 +82,12 @@ function mapWhisperLanguageNameToDialect(langName?: string): DialectCode | undef
     or: 'or',
     hindi: 'hi',
     hi: 'hi',
+    urdu: 'hi',
+    ur: 'hi',
     english: 'en',
     en: 'en',
   };
   return map[lower];
-}
-
-export function getSupportedRecordingMimeType(): string {
-  if (typeof MediaRecorder === 'undefined') return 'audio/webm';
-  const candidates = [
-    'audio/webm;codecs=opus',
-    'audio/webm',
-    'audio/ogg;codecs=opus',
-    'audio/mp4',
-  ];
-  for (const type of candidates) {
-    if (MediaRecorder.isTypeSupported(type)) {
-      return type;
-    }
-  }
-  return 'audio/webm';
-}
-
-function getExtensionFromMime(mimeType: string): string {
-  if (mimeType.includes('mp4')) return 'mp4';
-  if (mimeType.includes('ogg')) return 'ogg';
-  return 'webm';
 }
 
 function isLikelySilenceHallucination(text: string): boolean {
@@ -115,28 +99,89 @@ function isLikelySilenceHallucination(text: string): boolean {
     'thank you for watching',
     'please subscribe',
     'subtitles by',
+    'amaraorg',
     'you',
     'bye',
     'mbc',
+    'धन्यवाद',
   ];
   return hallucinations.includes(cleaned);
 }
 
 /**
- * Transcribes a recorded audio Blob using open-source OpenAI Whisper Large v3 Turbo via Groq
+ * Downsamples Float32 PCM audio from sourceSampleRate to 16kHz and encodes a clean mono 16-bit WAV Blob.
+ */
+function encodeWav16k(samples: Float32Array, sourceSampleRate: number): Blob {
+  const targetRate = 16000;
+  let pcmSamples: Float32Array;
+
+  if (sourceSampleRate === targetRate) {
+    pcmSamples = samples;
+  } else {
+    const ratio = sourceSampleRate / targetRate;
+    const newLength = Math.max(1, Math.round(samples.length / ratio));
+    pcmSamples = new Float32Array(newLength);
+    for (let i = 0; i < newLength; i++) {
+      const start = Math.floor(i * ratio);
+      const end = Math.min(samples.length, Math.floor((i + 1) * ratio));
+      let sum = 0;
+      let count = 0;
+      for (let j = start; j < end; j++) {
+        sum += samples[j];
+        count++;
+      }
+      pcmSamples[i] = count > 0 ? sum / count : 0;
+    }
+  }
+
+  const buffer = new ArrayBuffer(44 + pcmSamples.length * 2);
+  const view = new DataView(buffer);
+
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + pcmSamples.length * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // PCM format
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, targetRate, true);
+  view.setUint32(28, targetRate * 2, true); // byte rate
+  view.setUint16(32, 2, true); // block align
+  view.setUint16(34, 16, true); // bits per sample
+  writeStr(36, 'data');
+  view.setUint32(40, pcmSamples.length * 2, true);
+
+  let offset = 44;
+  for (let i = 0; i < pcmSamples.length; i++) {
+    const clamped = Math.max(-1, Math.min(1, pcmSamples[i]));
+    view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+    offset += 2;
+  }
+
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
+/**
+ * Transcribes a recorded 16kHz WAV audio Blob using open-source OpenAI Whisper Large v3 via Groq
  * (or optional VITE_STT_API_URL endpoint), returning both text and auto-detected language.
  */
 export async function transcribeWithOpenSourceSTT(
   audioBlob: Blob,
   dialect: DialectCode
 ): Promise<SttResult | null> {
-  if (!audioBlob || audioBlob.size < 1200) {
+  if (!audioBlob || audioBlob.size < 4000) {
     return null;
   }
 
-  const ext = getExtensionFromMime(audioBlob.type || 'audio/webm');
+  const ext = audioBlob.type.includes('wav') ? 'wav' : 'webm';
   const file = new File([audioBlob], `farmer_audio.${ext}`, {
-    type: audioBlob.type || 'audio/webm',
+    type: audioBlob.type || 'audio/wav',
   });
   const isoLang = mapDialectToWhisperLang(dialect);
 
@@ -163,7 +208,7 @@ export async function transcribeWithOpenSourceSTT(
     }
   }
 
-  // 2. Open-source Whisper Large v3 Turbo hosted on Groq
+  // 2. Open-source Whisper Large v3 hosted on Groq
   if (!GROQ_API_KEY) {
     return null;
   }
@@ -175,12 +220,10 @@ export async function transcribeWithOpenSourceSTT(
       formData.append('model', model);
       formData.append('response_format', 'verbose_json');
       formData.append('temperature', '0');
-      // Only add Hinglish agricultural prompt when dialect is explicitly Hindi/Hinglish/Bhojpuri;
-      // in Auto or Telugu/Tamil/etc. keep prompt neutral so Whisper never biases away from regional script.
-      if (dialect === 'hi' || dialect === 'hinglish' || dialect === 'bho') {
-        formData.append('prompt', AGRI_STT_PROMPT);
-      } else {
-        formData.append('prompt', 'Agriculture, farming, crop.');
+
+      const promptHint = AGRI_STT_PROMPTS[dialect];
+      if (promptHint) {
+        formData.append('prompt', promptHint);
       }
       if (isoLang) {
         formData.append('language', isoLang);
@@ -200,14 +243,41 @@ export async function transcribeWithOpenSourceSTT(
 
       const data = await response.json();
       const transcript = (data?.text || '').trim();
-      if (transcript && !isLikelySilenceHallucination(transcript)) {
-        return {
-          text: transcript,
-          detectedDialect: isoLang ? dialect : mapWhisperLanguageNameToDialect(data?.language),
-          detectedLanguageName: data?.language,
-        };
+      if (!transcript || isLikelySilenceHallucination(transcript)) {
+        return null;
       }
-      return null;
+
+      // If Whisper misclassified spoken Hindi as Urdu (Arabic script), retry forcing language='hi' for Devanagari
+      if (/[\u0600-\u06FF]/.test(transcript) && !isoLang) {
+        const retryForm = new FormData();
+        retryForm.append('file', file);
+        retryForm.append('model', model);
+        retryForm.append('response_format', 'verbose_json');
+        retryForm.append('temperature', '0');
+        retryForm.append('language', 'hi');
+        const retryRes = await fetch(GROQ_STT_URL, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${GROQ_API_KEY}` },
+          body: retryForm,
+        });
+        if (retryRes.ok) {
+          const retryData = await retryRes.json();
+          const retryText = (retryData?.text || '').trim();
+          if (retryText && !isLikelySilenceHallucination(retryText)) {
+            return {
+              text: retryText,
+              detectedDialect: 'hi',
+              detectedLanguageName: 'hindi',
+            };
+          }
+        }
+      }
+
+      return {
+        text: transcript,
+        detectedDialect: isoLang ? dialect : mapWhisperLanguageNameToDialect(data?.language),
+        detectedLanguageName: data?.language,
+      };
     } catch (err) {
       console.warn(`Groq Whisper (${model}) transcription error:`, err);
     }
@@ -228,17 +298,22 @@ export interface VadRecorderCallbacks {
 }
 
 /**
- * Real-time Microphone + Web Audio VAD Utterance Detector.
- * Automatically captures speech segments and emits a clean Blob on pause (~1.1s silence)
- * or when flushNow() is called manually.
+ * Full-Duplex 16kHz PCM WAV Ring-Buffer + Web Audio VAD Listener.
+ * Keeps a ~450ms pre-roll ring buffer so the first syllable of speech is NEVER cut off,
+ * captures clean PCM audio for Whisper, and supports instant barge-in while Payal speaks.
  */
 export class PayalMicVadListener {
   private stream: MediaStream | null = null;
   private audioCtx: AudioContext | null = null;
-  private analyser: AnalyserNode | null = null;
-  private mediaRecorder: MediaRecorder | null = null;
-  private chunks: BlobPart[] = [];
-  private rafTimer: number | null = null;
+  private sourceNode: MediaStreamAudioSourceNode | null = null;
+  private processorNode: ScriptProcessorNode | null = null;
+  private silentGain: GainNode | null = null;
+
+  private preRollChunks: Float32Array[] = [];
+  private preRollSamplesCount = 0;
+  private recordedChunks: Float32Array[] = [];
+  private recordedSamplesCount = 0;
+
   private isPaused = false;
   private isAgentSpeaking = false;
   private bargeInFrames = 0;
@@ -246,20 +321,19 @@ export class PayalMicVadListener {
   private speechStartTs = 0;
   private lastLoudTs = 0;
   private destroyed = false;
-  private mimeType = 'audio/webm';
+  private sampleRate = 48000;
   private callbacks: VadRecorderCallbacks;
 
-  // Tuned thresholds for full-duplex phone-call responsiveness + echo rejection
-  private readonly SPEECH_THRESHOLD = 0.022;
-  private readonly BARGE_IN_THRESHOLD = 0.045;
-  private readonly BARGE_IN_FRAMES_REQUIRED = 3; // ~195ms sustained human voice to interrupt
-  private readonly SILENCE_HOLD_MS = 850;
+  private readonly PRE_ROLL_MS = 480;
+  private readonly SPEECH_THRESHOLD = 0.018;
+  private readonly BARGE_IN_THRESHOLD = 0.042;
+  private readonly BARGE_IN_FRAMES_REQUIRED = 2; // ~170ms sustained voice to interrupt
+  private readonly SILENCE_HOLD_MS = 1000;
   private readonly MIN_SPEECH_MS = 320;
   private readonly MAX_UTTERANCE_MS = 14000;
 
   constructor(callbacks: VadRecorderCallbacks) {
     this.callbacks = callbacks;
-    this.mimeType = getSupportedRecordingMimeType();
   }
 
   async start(): Promise<void> {
@@ -270,6 +344,7 @@ export class PayalMicVadListener {
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
+          channelCount: 1,
         },
       });
 
@@ -278,13 +353,23 @@ export class PayalMicVadListener {
       if (this.audioCtx.state === 'suspended') {
         await this.audioCtx.resume().catch(() => {});
       }
+      this.sampleRate = this.audioCtx.sampleRate || 48000;
 
-      const source = this.audioCtx.createMediaStreamSource(this.stream);
-      this.analyser = this.audioCtx.createAnalyser();
-      this.analyser.fftSize = 1024;
-      source.connect(this.analyser);
+      this.sourceNode = this.audioCtx.createMediaStreamSource(this.stream);
+      // 4096 buffer (~85ms @ 48kHz) captures smooth continuous PCM frames
+      this.processorNode = this.audioCtx.createScriptProcessor(4096, 1, 1);
+      this.silentGain = this.audioCtx.createGain();
+      this.silentGain.gain.value = 0;
 
-      this.monitorAudio();
+      this.processorNode.onaudioprocess = (event: AudioProcessingEvent) => {
+        if (this.destroyed || this.isPaused) return;
+        const input = event.inputBuffer.getChannelData(0);
+        this.processAudioFrame(new Float32Array(input));
+      };
+
+      this.sourceNode.connect(this.processorNode);
+      this.processorNode.connect(this.silentGain);
+      this.silentGain.connect(this.audioCtx.destination);
     } catch (err: any) {
       this.callbacks.onError?.(err?.message || 'Microphone access denied or unavailable');
     }
@@ -293,10 +378,12 @@ export class PayalMicVadListener {
   setPaused(paused: boolean): void {
     this.isPaused = paused;
     if (paused && this.isSpeakingNow) {
-      this.cancelActiveRecording();
+      this.resetRecordingState();
     }
     if (paused) {
       this.bargeInFrames = 0;
+      this.preRollChunks = [];
+      this.preRollSamplesCount = 0;
       this.callbacks.onVolumeChange?.(0);
     }
   }
@@ -309,153 +396,126 @@ export class PayalMicVadListener {
   }
 
   flushNow(): void {
-    if (this.isSpeakingNow && this.mediaRecorder && this.mediaRecorder.state === 'recording') {
-      this.stopAndEmitRecording();
+    if (this.isSpeakingNow && this.recordedSamplesCount > 0) {
+      this.emitCapturedUtterance();
     }
   }
 
-  private monitorAudio(): void {
-    if (this.destroyed || !this.analyser) return;
+  private processAudioFrame(frame: Float32Array): void {
+    let sumSquares = 0;
+    for (let i = 0; i < frame.length; i++) {
+      sumSquares += frame[i] * frame[i];
+    }
+    const rms = Math.sqrt(sumSquares / frame.length);
+    const uiLevel = Math.min(1, rms * 6.5);
+    this.callbacks.onVolumeChange?.(uiLevel);
 
-    const dataArray = new Uint8Array(this.analyser.fftSize);
+    const now = Date.now();
+    const maxPreRollSamples = Math.round((this.PRE_ROLL_MS / 1000) * this.sampleRate);
 
-    const tick = () => {
-      if (this.destroyed || !this.analyser) return;
-
-      if (!this.isPaused) {
-        this.analyser.getByteTimeDomainData(dataArray);
-        let sumSquares = 0;
-        for (let i = 0; i < dataArray.length; i++) {
-          const norm = (dataArray[i] - 128) / 128;
-          sumSquares += norm * norm;
-        }
-        const rms = Math.sqrt(sumSquares / dataArray.length);
-        const uiLevel = Math.min(1, rms * 6);
-        this.callbacks.onVolumeChange?.(uiLevel);
-
-        const now = Date.now();
-
-        if (!this.isSpeakingNow) {
-          if (this.isAgentSpeaking) {
-            // Require sustained louder voice to barge in while Payal is speaking (echo guard)
-            if (rms >= this.BARGE_IN_THRESHOLD) {
-              this.bargeInFrames += 1;
-              if (this.bargeInFrames >= this.BARGE_IN_FRAMES_REQUIRED) {
-                this.bargeInFrames = 0;
-                this.lastLoudTs = now;
-                this.beginRecording(now);
-              }
-            } else {
-              this.bargeInFrames = 0;
-            }
-          } else if (rms >= this.SPEECH_THRESHOLD) {
-            this.lastLoudTs = now;
-            this.beginRecording(now);
-          }
-        } else {
-          if (rms >= this.SPEECH_THRESHOLD) {
-            this.lastLoudTs = now;
-          }
-
-          const spokenFor = now - this.speechStartTs;
-          const silentFor = now - this.lastLoudTs;
-
-          if (
-            (silentFor >= this.SILENCE_HOLD_MS && spokenFor >= this.MIN_SPEECH_MS) ||
-            spokenFor >= this.MAX_UTTERANCE_MS
-          ) {
-            this.stopAndEmitRecording();
-          }
-        }
+    if (!this.isSpeakingNow) {
+      // Maintain rolling pre-roll buffer
+      this.preRollChunks.push(frame);
+      this.preRollSamplesCount += frame.length;
+      while (this.preRollSamplesCount > maxPreRollSamples && this.preRollChunks.length > 1) {
+        const removed = this.preRollChunks.shift();
+        if (removed) this.preRollSamplesCount -= removed.length;
       }
 
-      this.rafTimer = window.setTimeout(tick, 65);
-    };
+      if (this.isAgentSpeaking) {
+        if (rms >= this.BARGE_IN_THRESHOLD) {
+          this.bargeInFrames += 1;
+          if (this.bargeInFrames >= this.BARGE_IN_FRAMES_REQUIRED) {
+            this.bargeInFrames = 0;
+            this.beginSpeakingFromPreRoll(now);
+          }
+        } else {
+          this.bargeInFrames = 0;
+        }
+      } else if (rms >= this.SPEECH_THRESHOLD) {
+        this.beginSpeakingFromPreRoll(now);
+      }
+      return;
+    }
 
-    tick();
+    // Currently recording utterance
+    this.recordedChunks.push(frame);
+    this.recordedSamplesCount += frame.length;
+
+    if (rms >= this.SPEECH_THRESHOLD) {
+      this.lastLoudTs = now;
+    }
+
+    const spokenFor = now - this.speechStartTs;
+    const silentFor = now - this.lastLoudTs;
+
+    if (
+      (silentFor >= this.SILENCE_HOLD_MS && spokenFor >= this.MIN_SPEECH_MS) ||
+      spokenFor >= this.MAX_UTTERANCE_MS
+    ) {
+      this.emitCapturedUtterance();
+    }
   }
 
-  private beginRecording(now: number): void {
-    if (!this.stream || this.mediaRecorder?.state === 'recording') return;
+  private beginSpeakingFromPreRoll(now: number): void {
     this.isSpeakingNow = true;
     this.speechStartTs = now;
     this.lastLoudTs = now;
-    this.chunks = [];
+    this.recordedChunks = [...this.preRollChunks];
+    this.recordedSamplesCount = this.preRollSamplesCount;
+    this.preRollChunks = [];
+    this.preRollSamplesCount = 0;
     this.callbacks.onSpeechStart?.();
-
-    try {
-      const recorder = new MediaRecorder(this.stream, { mimeType: this.mimeType });
-      recorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) {
-          this.chunks.push(e.data);
-        }
-      };
-      recorder.start(150);
-      this.mediaRecorder = recorder;
-    } catch {
-      try {
-        const recorder = new MediaRecorder(this.stream);
-        recorder.ondataavailable = (e) => {
-          if (e.data && e.data.size > 0) {
-            this.chunks.push(e.data);
-          }
-        };
-        recorder.start(150);
-        this.mediaRecorder = recorder;
-      } catch (err: any) {
-        this.isSpeakingNow = false;
-        this.callbacks.onError?.(err?.message || 'Unable to record audio');
-      }
-    }
   }
 
-  private stopAndEmitRecording(): void {
-    const recorder = this.mediaRecorder;
+  private emitCapturedUtterance(): void {
     const duration = Date.now() - this.speechStartTs;
-    this.isSpeakingNow = false;
-    this.mediaRecorder = null;
+    const chunks = this.recordedChunks;
+    const totalSamples = this.recordedSamplesCount;
+    this.resetRecordingState();
 
-    if (!recorder || recorder.state === 'inactive') return;
+    if (this.destroyed || duration < this.MIN_SPEECH_MS || totalSamples === 0) {
+      return;
+    }
 
-    recorder.onstop = () => {
-      if (this.destroyed || duration < this.MIN_SPEECH_MS) {
-        this.chunks = [];
-        return;
-      }
-      const blob = new Blob(this.chunks, { type: recorder.mimeType || this.mimeType });
-      this.chunks = [];
-      if (blob.size >= 1200) {
-        this.callbacks.onUtteranceCaptured(blob);
-      }
-    };
+    const merged = new Float32Array(totalSamples);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.length;
+    }
 
-    try {
-      recorder.stop();
-    } catch {
-      this.chunks = [];
+    const wavBlob = encodeWav16k(merged, this.sampleRate);
+    if (wavBlob.size >= 4000) {
+      this.callbacks.onUtteranceCaptured(wavBlob);
     }
   }
 
-  private cancelActiveRecording(): void {
-    const recorder = this.mediaRecorder;
+  private resetRecordingState(): void {
     this.isSpeakingNow = false;
-    this.mediaRecorder = null;
-    this.chunks = [];
-    if (recorder && recorder.state !== 'inactive') {
-      recorder.onstop = null;
-      try {
-        recorder.stop();
-      } catch {}
-    }
+    this.recordedChunks = [];
+    this.recordedSamplesCount = 0;
   }
 
   destroy(): void {
     this.destroyed = true;
-    if (this.rafTimer !== null) {
-      clearTimeout(this.rafTimer);
-      this.rafTimer = null;
+    this.resetRecordingState();
+    this.preRollChunks = [];
+    this.preRollSamplesCount = 0;
+
+    if (this.processorNode) {
+      this.processorNode.onaudioprocess = null;
+      this.processorNode.disconnect();
+      this.processorNode = null;
     }
-    this.cancelActiveRecording();
+    if (this.sourceNode) {
+      this.sourceNode.disconnect();
+      this.sourceNode = null;
+    }
+    if (this.silentGain) {
+      this.silentGain.disconnect();
+      this.silentGain = null;
+    }
     if (this.stream) {
       this.stream.getTracks().forEach((t) => t.stop());
       this.stream = null;
@@ -464,6 +524,5 @@ export class PayalMicVadListener {
       this.audioCtx.close().catch(() => {});
       this.audioCtx = null;
     }
-    this.analyser = null;
   }
 }
