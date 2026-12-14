@@ -50,8 +50,9 @@ import {
   SUPPORTED_DIALECTS,
   detectCropInText,
 } from '../services/payalAgri';
-import { askPayalWithGroq } from '../services/groqAi';
+import { askPayalWithGroqStream } from '../services/groqAi';
 import {
+  PayalStreamingSpeaker,
   playConnectChime,
   speakAsPayal,
   stopPayalSpeech,
@@ -247,37 +248,49 @@ export const CallerScreen: React.FC = () => {
         setIsLocalVoiceCall(true);
         setCallState('connected');
 
-        const firstVoiceReply = presetPrompt
-          ? (
-              await askPayalWithGroq({
-                userText: presetPrompt,
-                dialect,
-                activeCrop,
-                forVoice: true,
-              })
-            ).text
-          : initialGreeting;
-
         if (presetPrompt) {
+          const presetAiId = generateId();
+          const ts = getCurrentTimestamp();
           setTranscriptMessages([
-            {
-              id: generateId(),
-              sender: 'user',
-              text: presetPrompt,
-              timestamp: getCurrentTimestamp(),
-            },
-            {
-              id: generateId(),
-              sender: 'ai',
-              text: firstVoiceReply,
-              timestamp: getCurrentTimestamp(),
-            },
+            { id: generateId(), sender: 'user', text: presetPrompt, timestamp: ts },
+            { id: presetAiId, sender: 'ai', text: '...', timestamp: ts },
           ]);
-        }
+          setAgentState('thinking');
 
-        if (isSpeakerOn) {
+          const speaker = isSpeakerOn
+            ? new PayalStreamingSpeaker({
+                defaultLang: currentDialect.speechLang,
+                onStart: () => setAgentState('speaking'),
+                onAllFinished: () => setAgentState('listening'),
+              })
+            : null;
+
+          const finalPreset = await askPayalWithGroqStream(
+            { userText: presetPrompt, dialect, activeCrop, forVoice: true },
+            {
+              onPartialText: (txt) => {
+                setTranscriptMessages((prev) =>
+                  prev.map((m) => (m.id === presetAiId ? { ...m, text: txt } : m))
+                );
+              },
+              onSentenceReady: (sentence) => {
+                speaker?.pushSentence(sentence);
+              },
+            }
+          );
+
+          setTranscriptMessages((prev) =>
+            prev.map((m) => (m.id === presetAiId ? { ...m, text: finalPreset.text } : m))
+          );
+
+          if (speaker) {
+            speaker.finishInput();
+          } else {
+            setAgentState('listening');
+          }
+        } else if (isSpeakerOn) {
           void speakAsPayal({
-            text: firstVoiceReply,
+            text: initialGreeting,
             lang: currentDialect.speechLang,
             onStart: () => setAgentState('speaking'),
             onEnd: () => setAgentState('listening'),
@@ -742,6 +755,7 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
   const fallbackRecRef = useRef<any>(null);
   const isMountedRef = useRef<boolean>(true);
   const turnGenRef = useRef<number>(0);
+  const llmAbortRef = useRef<AbortController | null>(null);
   const handleUtteranceRef = useRef<(text: string, detectedDialect?: DialectCode, detectedLangName?: string) => void>(() => {});
 
   const handleUserUtterance = useCallback(
@@ -751,6 +765,7 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
 
       turnGenRef.current += 1;
       const myGen = turnGenRef.current;
+      llmAbortRef.current?.abort();
       stopPayalSpeech();
 
       const mentioned = detectCropInText(trimmed);
@@ -763,13 +778,22 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
         ...transcriptMessages.slice(-6).map((m) => ({ sender: m.sender, text: m.text })),
       ];
 
+      const aiMsgId = generateId();
+      const timestamp = getCurrentTimestamp();
+
       setTranscriptMessages((prev) => [
         ...prev,
         {
           id: generateId(),
           sender: 'user',
           text: trimmed,
-          timestamp: getCurrentTimestamp(),
+          timestamp,
+        },
+        {
+          id: aiMsgId,
+          sender: 'ai',
+          text: '...',
+          timestamp,
         },
       ]);
 
@@ -777,46 +801,63 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
 
       const activeDialectForTurn =
         dialect === 'auto' && detectedDialect ? detectedDialect : dialect;
-
-      const reply = await askPayalWithGroq({
-        userText: trimmed,
-        dialect: activeDialectForTurn,
-        activeCrop,
-        history: updatedHistory,
-        forVoice: true,
-        detectedLangHint: detectedLangName,
-      });
-
-      if (!isMountedRef.current || myGen !== turnGenRef.current) return;
-
-      setTranscriptMessages((prev) => [
-        ...prev,
-        {
-          id: generateId(),
-          sender: 'ai',
-          text: reply.text,
-          timestamp: getCurrentTimestamp(),
-        },
-      ]);
-
       const turnSpeechLang =
         SUPPORTED_DIALECTS.find((d) => d.code === activeDialectForTurn)?.speechLang || speechLang;
 
-      if (isSpeakerOn) {
-        void speakAsPayal({
-          text: reply.text,
-          lang: turnSpeechLang,
-          onStart: () => {
-            if (isMountedRef.current && myGen === turnGenRef.current) {
-              setAgentState('speaking');
-            }
+      const controller = new AbortController();
+      llmAbortRef.current = controller;
+
+      const speaker = isSpeakerOn
+        ? new PayalStreamingSpeaker({
+            defaultLang: turnSpeechLang,
+            onStart: () => {
+              if (isMountedRef.current && myGen === turnGenRef.current) {
+                setAgentState('speaking');
+              }
+            },
+            onAllFinished: () => {
+              if (isMountedRef.current && myGen === turnGenRef.current) {
+                setAgentState('listening');
+              }
+            },
+          })
+        : null;
+
+      const finalReply = await askPayalWithGroqStream(
+        {
+          userText: trimmed,
+          dialect: activeDialectForTurn,
+          activeCrop,
+          history: updatedHistory,
+          forVoice: true,
+          detectedLangHint: detectedLangName,
+        },
+        {
+          onPartialText: (partialText) => {
+            if (!isMountedRef.current || myGen !== turnGenRef.current) return;
+            setTranscriptMessages((prev) =>
+              prev.map((m) => (m.id === aiMsgId ? { ...m, text: partialText } : m))
+            );
           },
-          onEnd: () => {
-            if (isMountedRef.current && myGen === turnGenRef.current) {
-              setAgentState('listening');
-            }
+          onSentenceReady: (sentence) => {
+            if (!isMountedRef.current || myGen !== turnGenRef.current) return;
+            speaker?.pushSentence(sentence);
           },
-        });
+        },
+        controller.signal
+      );
+
+      if (!isMountedRef.current || myGen !== turnGenRef.current) {
+        speaker?.cancel();
+        return;
+      }
+
+      setTranscriptMessages((prev) =>
+        prev.map((m) => (m.id === aiMsgId ? { ...m, text: finalReply.text } : m))
+      );
+
+      if (speaker) {
+        speaker.finishInput();
       } else {
         setAgentState('listening');
       }
@@ -826,7 +867,7 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
 
   handleUtteranceRef.current = handleUserUtterance;
 
-  // Primary Open-Source Whisper Large v3 Turbo + Full-Duplex Web Audio VAD Microphone Listener
+  // Primary Open-Source Whisper Large v3 + Full-Duplex Web Audio VAD Microphone Listener
   useEffect(() => {
     isMountedRef.current = true;
     const useWhisperVad = hasCloudOpenSourceSTT();
@@ -835,8 +876,9 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
       const vad = new PayalMicVadListener({
         onSpeechStart: () => {
           if (!isMountedRef.current) return;
-          // Instant barge-in: stop Payal mid-sentence as soon as the farmer speaks
+          // Instant barge-in: abort any in-flight LLM stream + stop Payal audio mid-sentence
           turnGenRef.current += 1;
+          llmAbortRef.current?.abort();
           stopPayalSpeech();
           setAgentState('listening');
           setIsHearingSpeech(true);
@@ -957,6 +999,7 @@ const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
   useEffect(() => {
     return () => {
       isMountedRef.current = false;
+      llmAbortRef.current?.abort();
       stopPayalSpeech();
       vadRef.current?.destroy();
       try {

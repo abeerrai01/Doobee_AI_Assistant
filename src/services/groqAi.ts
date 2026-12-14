@@ -187,6 +187,182 @@ export async function askPayalWithGroq({
   return localBaseline;
 }
 
+export interface GroqStreamCallbacks {
+  onPartialText?: (fullTextSoFar: string) => void;
+  onSentenceReady?: (sentence: string) => void;
+}
+
+/**
+ * Extracts completed spoken sentences/clauses from the rolling buffer so TTS can start
+ * streaming audio immediately without waiting for the entire LLM response.
+ */
+function popReadySentence(buffer: string, isFirstChunk: boolean): { ready: string; rest: string } | null {
+  // Match strong sentence boundaries (., ।, ?, !, newline)
+  const strongMatch = buffer.match(/^([\s\S]*?[.।?!\n]+)(\s+[\s\S]*|$)/);
+  if (strongMatch && strongMatch[1].trim().length >= 12) {
+    return { ready: strongMatch[1].trim(), rest: strongMatch[2] || '' };
+  }
+
+  // For the very first spoken chunk, also allow breaking on a comma/dash after >= 38 chars for ultra-low latency
+  if (isFirstChunk && buffer.length >= 38) {
+    const clauseMatch = buffer.match(/^([\s\S]{28,}?[,;:—–-])(\s+[\s\S]*|$)/);
+    if (clauseMatch && clauseMatch[1].trim().length >= 28) {
+      return { ready: clauseMatch[1].trim(), rest: clauseMatch[2] || '' };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Streams Groq Chat Completions token-by-token via SSE (`stream: true`), firing `onPartialText`
+ * and `onSentenceReady` in real time so Cartesia TTS starts speaking on the very first sentence.
+ */
+export async function askPayalWithGroqStream(
+  input: GroqTurnInput,
+  callbacks: GroqStreamCallbacks = {},
+  signal?: AbortSignal
+): Promise<PayalChatMessage> {
+  const {
+    userText,
+    dialect,
+    activeCrop,
+    history = [],
+    forVoice = true,
+    detectedLangHint,
+  } = input;
+
+  const scriptDetected = detectIndianLanguageFromText(userText);
+  const effectiveDialect = dialect === 'auto' && scriptDetected ? scriptDetected.code : dialect;
+  const localBaseline = generatePayalChatReply(userText, effectiveDialect, activeCrop);
+  const cardFlags = shouldAttachStructuredCard(userText);
+
+  if (!GROQ_API_KEY) {
+    callbacks.onPartialText?.(localBaseline.text);
+    callbacks.onSentenceReady?.(localBaseline.text);
+    return localBaseline;
+  }
+
+  const messages = [
+    {
+      role: 'system',
+      content: buildPayalSystemPrompt(dialect, activeCrop, userText, forVoice, detectedLangHint),
+    },
+    ...history.slice(-6).map((m) => ({
+      role: m.sender === 'user' ? 'user' : 'assistant',
+      content: m.text,
+    })),
+    { role: 'user', content: userText },
+  ];
+
+  for (const model of GROQ_MODELS) {
+    try {
+      const payload: Record<string, any> = {
+        model,
+        messages,
+        temperature: 0.45,
+        stream: true,
+        max_tokens: forVoice ? 1000 : 1500,
+      };
+      if (model.startsWith('openai/gpt-oss')) {
+        payload.reasoning_effort = 'low';
+      }
+
+      const response = await fetch(GROQ_API_URL, {
+        method: 'POST',
+        signal,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${GROQ_API_KEY}`,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (!response.ok || !response.body) {
+        continue;
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let sseBuffer = '';
+      let fullText = '';
+      let sentenceBuffer = '';
+      let emittedCount = 0;
+
+      while (true) {
+        if (signal?.aborted) break;
+        const { value, done } = await reader.read();
+        if (done) break;
+
+        sseBuffer += decoder.decode(value, { stream: true });
+        const lines = sseBuffer.split('\n');
+        sseBuffer = lines.pop() || '';
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith('data:')) continue;
+          const payloadStr = line.slice(5).trim();
+          if (!payloadStr || payloadStr === '[DONE]') continue;
+
+          try {
+            const parsed = JSON.parse(payloadStr);
+            const delta = parsed?.choices?.[0]?.delta?.content;
+            if (typeof delta === 'string' && delta.length > 0) {
+              fullText += delta;
+              sentenceBuffer += delta;
+              callbacks.onPartialText?.(fullText);
+
+              let extracted = popReadySentence(sentenceBuffer, emittedCount === 0);
+              while (extracted) {
+                if (extracted.ready) {
+                  emittedCount += 1;
+                  callbacks.onSentenceReady?.(extracted.ready);
+                }
+                sentenceBuffer = extracted.rest;
+                extracted = popReadySentence(sentenceBuffer, false);
+              }
+            }
+          } catch {
+            // Ignore partial JSON lines
+          }
+        }
+      }
+
+      const remaining = sentenceBuffer.trim();
+      if (remaining && !signal?.aborted) {
+        callbacks.onSentenceReady?.(remaining);
+      }
+
+      const finalTrimmed = fullText.trim();
+      if (finalTrimmed) {
+        return {
+          id: generateId(),
+          sender: 'ai',
+          text: finalTrimmed,
+          timestamp: getCurrentTimestamp(),
+          dialect,
+          diagnosisCard: cardFlags.diagnosis ? localBaseline.diagnosisCard : undefined,
+          soilCard: cardFlags.soil ? localBaseline.soilCard : undefined,
+          mandiCard: cardFlags.mandi ? localBaseline.mandiCard : undefined,
+          satelliteCard: cardFlags.satellite ? localBaseline.satelliteCard : undefined,
+          quickActions: localBaseline.quickActions,
+        };
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        return localBaseline;
+      }
+      console.warn(`Groq stream (${model}) error:`, err);
+    }
+  }
+
+  if (!signal?.aborted) {
+    callbacks.onPartialText?.(localBaseline.text);
+    callbacks.onSentenceReady?.(localBaseline.text);
+  }
+  return localBaseline;
+}
+
 export function getMandiSnapshotText(crop: string): string {
   const m = MANDI_DATASET[crop] || MANDI_DATASET.Wheat;
   return `${m.commodity} at ${m.mandi}: ₹${m.modalPricePerQuintal}/q (${m.optimalSellDate})`;
