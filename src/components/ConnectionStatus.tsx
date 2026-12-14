@@ -14,10 +14,10 @@ export const ConnectionStatus: React.FC<ConnectionStatusProps> = ({
   const getStatusTextAndStyle = () => {
     if (callState === 'connecting') {
       return {
-        text: 'Connecting to BIS Saarthi...',
-        icon: <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />,
-        badgeClass: 'bg-blue-50 border-blue-200 text-blue-800',
-        indicatorClass: 'bg-blue-500',
+        text: 'Connecting to Payal...',
+        icon: <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />,
+        badgeClass: 'bg-emerald-50 border-emerald-200 text-emerald-800',
+        indicatorClass: 'bg-emerald-500',
       };
     }
 
@@ -42,24 +42,24 @@ export const ConnectionStatus: React.FC<ConnectionStatusProps> = ({
     switch (agentState) {
       case 'speaking':
         return {
-          text: 'BIS Saarthi Speaking...',
-          icon: <Radio className="w-3.5 h-3.5 text-blue-600 animate-pulse" />,
-          badgeClass: 'bg-blue-50 border-blue-200 text-blue-800',
-          indicatorClass: 'bg-blue-500 animate-ping',
+          text: 'Payal Speaking...',
+          icon: <Radio className="w-3.5 h-3.5 text-emerald-600 animate-pulse" />,
+          badgeClass: 'bg-emerald-50 border-emerald-200 text-emerald-800',
+          indicatorClass: 'bg-emerald-500 animate-ping',
         };
       case 'listening':
         return {
-          text: 'Listening...',
-          icon: <Radio className="w-3.5 h-3.5 text-emerald-600" />,
-          badgeClass: 'bg-emerald-50 border-emerald-200 text-emerald-800',
-          indicatorClass: 'bg-emerald-500 animate-pulse',
+          text: 'Payal Listening...',
+          icon: <Radio className="w-3.5 h-3.5 text-teal-600" />,
+          badgeClass: 'bg-teal-50 border-teal-200 text-teal-800',
+          indicatorClass: 'bg-teal-500 animate-pulse',
         };
       case 'thinking':
         return {
-          text: 'Thinking...',
-          icon: <Loader2 className="w-3.5 h-3.5 text-slate-600 animate-spin" />,
-          badgeClass: 'bg-slate-100 border-slate-300 text-slate-800',
-          indicatorClass: 'bg-slate-500',
+          text: 'Analyzing Farm Data...',
+          icon: <Loader2 className="w-3.5 h-3.5 text-amber-600 animate-spin" />,
+          badgeClass: 'bg-amber-50 border-amber-200 text-amber-800',
+          indicatorClass: 'bg-amber-500',
         };
       default:
         return {

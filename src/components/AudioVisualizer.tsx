@@ -15,13 +15,13 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
 
   const getBarColor = (index: number) => {
     if (agentState === 'speaking') {
-      return index % 2 === 0 ? 'bg-blue-600' : 'bg-sky-500';
+      return index % 2 === 0 ? 'bg-emerald-600' : 'bg-teal-500';
     }
     if (agentState === 'listening') {
-      return index % 2 === 0 ? 'bg-emerald-500' : 'bg-teal-500';
+      return index % 2 === 0 ? 'bg-teal-500' : 'bg-emerald-400';
     }
     if (agentState === 'thinking') {
-      return index % 2 === 0 ? 'bg-slate-400' : 'bg-slate-500';
+      return index % 2 === 0 ? 'bg-amber-400' : 'bg-amber-500';
     }
     return 'bg-slate-200';
   };
@@ -31,7 +31,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       {Array.from({ length: barsCount }).map((_, i) => {
         const centerDistance = Math.abs(i - barsCount / 2) / (barsCount / 2);
         const heightFactor = Math.max(0.15, 1 - centerDistance * 0.6);
-        
+
         let minHeight = 4;
         let maxHeight = 34 * heightFactor;
 

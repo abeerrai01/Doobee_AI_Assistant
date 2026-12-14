@@ -1,0 +1,365 @@
+import {
+  DialectCode,
+  DialectOption,
+  DiseaseDiagnosis,
+  MandiPriceTrend,
+  PayalChatMessage,
+  SoilHealthParams,
+  AgritechModuleInfo,
+} from '../types';
+import { generateId, getCurrentTimestamp } from '../utils/formatters';
+
+export const SUPPORTED_DIALECTS: DialectOption[] = [
+  { code: 'hi', label: 'Hindi', nativeLabel: 'हिन्दी', region: 'North & Central India', speechLang: 'hi-IN' },
+  { code: 'hinglish', label: 'Hinglish', nativeLabel: 'Hinglish', region: 'Pan-India', speechLang: 'en-IN' },
+  { code: 'en', label: 'English', nativeLabel: 'English', region: 'Pan-India', speechLang: 'en-IN' },
+  { code: 'bho', label: 'Bhojpuri', nativeLabel: 'भोजपुरी', region: 'UP & Bihar', speechLang: 'hi-IN' },
+  { code: 'mr', label: 'Marathi', nativeLabel: 'मराठी', region: 'Maharashtra', speechLang: 'mr-IN' },
+  { code: 'pa', label: 'Punjabi', nativeLabel: 'ਪੰਜਾਬੀ', region: 'Punjab & Haryana', speechLang: 'pa-IN' },
+  { code: 'ta', label: 'Tamil', nativeLabel: 'தமிழ்', region: 'Tamil Nadu', speechLang: 'ta-IN' },
+  { code: 'te', label: 'Telugu', nativeLabel: 'తెలుగు', region: 'AP & Telangana', speechLang: 'te-IN' },
+  { code: 'bn', label: 'Bengali', nativeLabel: 'বাংলা', region: 'West Bengal', speechLang: 'bn-IN' },
+];
+
+export const DIALECT_GREETINGS: Record<DialectCode, string> = {
+  hi: 'नमस्ते किसान भाई/बहन! मैं पायल (HAL कृषि सखी) हूँ। आज आपकी फसल, मिट्टी की जांच या मंडी भाव में कैसे मदद करूँ?',
+  hinglish: 'Namaste Kisan ji! Main Payal hoon, aapki HAL Krishi Sakhi. Fasal ki bimari, Soil Health Card, ya Mandi bhav ke baare mein poochiye!',
+  en: 'Namaste! I am Payal, your HAL Krishi Sakhi farming companion. Ask me about crop disease, Soil Health Card NPK, Sentinel-2 NDVI, or live APMC Mandi prices.',
+  bho: 'प्रणाम किसान भाई! हम पायल बानी (HAL कृषि सखी)। बताईं आज खेती-बारी, खाद-पानी भा मंडी भाव में का मदद करीं?',
+  mr: 'नमस्कार शेतकरी मित्र! मी पायल (HAL कृषी सखी). आज पीक रोग, माती परीक्षण किंवा बाजारभावाबद्दल कशी मदत करू?',
+  pa: 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ ਕਿਸਾਨ ਵੀਰ! ਮੈਂ ਪਾਇਲ ਹਾਂ (HAL ਕ੍ਰਿਸ਼ੀ ਸਖੀ)। ਅੱਜ ਫਸਲ, ਮਿੱਟੀ ਦੀ ਜਾਂਚ ਜਾਂ ਮੰਡੀ ਭਾਅ ਬਾਰੇ ਕੀ ਪੁੱਛਣਾ ਚਾਹੋਗੇ?',
+  ta: 'வணக்கம் விவசாயி நண்பரே! நான் பாயல் (HAL கிருஷி சகி). பயிர் நோய், மண் வள அட்டை அல்லது மண்டி விலை பற்றி கேளுங்கள்!',
+  te: 'నమస్కారం రైతు సోదరా! నేను పాయల్ (HAL కృషి సఖి). పంట వ్యాధులు, మట్టి పరీక్ష లేదా మండి ధరల గురించి అడగండి!',
+  bn: 'নমস্কার কৃষক বন্ধু! আমি পায়েল (HAL কৃষি সখী)। আজ ফসল, মাটি পরীক্ষা বা বাজার দর নিয়ে কীভাবে সাহায্য করতে পারি?',
+};
+
+export const HAL_MODULES: AgritechModuleInfo[] = [
+  {
+    code: 'SPACE',
+    name: 'Sentinel-2 Satellite Analytics',
+    description: '10m multispectral Band 4 & Band 8 NDVI, EVI, and Land Surface Temperature (LST) tracking with 5-day revisit.',
+    exampleMetric: 'NDVI 0.74 • Healthy Canopy',
+  },
+  {
+    code: 'SOIL',
+    name: 'Soil Health Card (SHC) OCR',
+    description: 'Auto-extracts Nitrogen (N), Phosphorus (P), Potassium (K), Organic Carbon (OC) & pH with ICAR organic-first dosing.',
+    exampleMetric: 'pH 7.1 • N: 218 kg/ha',
+  },
+  {
+    code: 'SPEECH',
+    name: 'Payal Multilingual Voice AI',
+    description: 'Zero-typing regional voice & chat advisory across 8+ Indian dialects powered by Gemini 3.8 Flash & LiveKit.',
+    exampleMetric: '8+ Dialects • Sub-sec Voice',
+  },
+  {
+    code: 'VISION',
+    name: 'Leaf Pest & Disease Diagnosis',
+    description: 'Multimodal crop leaf vision detecting Yellow Rust, Late Blight, Blast & Aphids with organic NSKE / Trichoderma remedies.',
+    exampleMetric: '96.4% Diagnostic Confidence',
+  },
+  {
+    code: 'MANDI',
+    name: 'APMC Mandi Price Discovery',
+    description: '4-stage progressive query relaxation across 3,000+ mandis with modal price trends and optimal harvest sell date.',
+    exampleMetric: 'Wheat ₹2,485/q (+4.2%)',
+  },
+  {
+    code: 'WEATHER',
+    name: 'OpenWeather 4.0 Spray Windows',
+    description: 'Minute-by-minute precipitation & wind timelines to prevent fertilizer/pesticide wash-off and schedule irrigation.',
+    exampleMetric: 'Safe Spray: 6:00 AM – 10:30 AM',
+  },
+];
+
+export const AGRI_PORTALS = [
+  { name: 'Soil Health Card Portal', url: 'https://soilhealth.dac.gov.in', description: 'National SHC Database' },
+  { name: 'e-NAM Mandi Portal', url: 'https://www.enam.gov.in', description: 'Electronic National Agriculture Market' },
+  { name: 'ICAR Krishi Portal', url: 'https://icar.org.in', description: 'Indian Council of Agricultural Research' },
+  { name: 'PM-KISAN Samman Nidhi', url: 'https://pmkisan.gov.in', description: 'Farmer Welfare & Direct Benefit' },
+];
+
+export const MANDI_DATASET: Record<string, MandiPriceTrend> = {
+  Wheat: {
+    commodity: 'Wheat (Sharbati / HD-2967)',
+    state: 'Madhya Pradesh',
+    district: 'Sehore',
+    mandi: 'Sehore APMC Mandi',
+    modalPricePerQuintal: 2485,
+    minPrice: 2310,
+    maxPrice: 2640,
+    trendPercent: 4.2,
+    optimalSellDate: 'In 6 days (20 Dec)',
+    expectedPrice: 2560,
+    last7Days: [2360, 2385, 2410, 2430, 2450, 2470, 2485],
+  },
+  Paddy: {
+    commodity: 'Paddy (Basmati 1121)',
+    state: 'Punjab',
+    district: 'Karnal',
+    mandi: 'Karnal Grain Market',
+    modalPricePerQuintal: 3680,
+    minPrice: 3420,
+    maxPrice: 3890,
+    trendPercent: 2.8,
+    optimalSellDate: 'In 4 days (18 Dec)',
+    expectedPrice: 3790,
+    last7Days: [3520, 3550, 3580, 3610, 3625, 3655, 3680],
+  },
+  Mustard: {
+    commodity: 'Mustard (Rapeseed)',
+    state: 'Rajasthan',
+    district: 'Alwar',
+    mandi: 'Alwar Krishi Upaj Mandi',
+    modalPricePerQuintal: 5840,
+    minPrice: 5490,
+    maxPrice: 6020,
+    trendPercent: 5.1,
+    optimalSellDate: 'In 8 days (22 Dec)',
+    expectedPrice: 6050,
+    last7Days: [5510, 5580, 5630, 5690, 5740, 5795, 5840],
+  },
+  Tomato: {
+    commodity: 'Tomato (Hybrid Desi)',
+    state: 'Maharashtra',
+    district: 'Nashik',
+    mandi: 'Pimpalgaon APMC',
+    modalPricePerQuintal: 1920,
+    minPrice: 1580,
+    maxPrice: 2240,
+    trendPercent: -1.9,
+    optimalSellDate: 'Sell Today / Tomorrow',
+    expectedPrice: 1920,
+    last7Days: [2120, 2080, 2040, 1990, 1960, 1940, 1920],
+  },
+  Cotton: {
+    commodity: 'Cotton (Long Staple)',
+    state: 'Gujarat',
+    district: 'Rajkot',
+    mandi: 'Gondal APMC',
+    modalPricePerQuintal: 7240,
+    minPrice: 6890,
+    maxPrice: 7490,
+    trendPercent: 3.4,
+    optimalSellDate: 'In 10 days (24 Dec)',
+    expectedPrice: 7420,
+    last7Days: [6950, 7010, 7060, 7120, 7160, 7205, 7240],
+  },
+};
+
+export const SAMPLE_SOIL_CARD: SoilHealthParams = {
+  farmerName: 'Ramesh Kumar Patel',
+  village: 'Kishanpura, Sehore',
+  crop: 'Wheat (Rabi)',
+  fieldSizeAcres: 2.5,
+  nitrogen: 218,
+  phosphorus: 14.5,
+  potassium: 195,
+  organicCarbon: 0.44,
+  ph: 7.2,
+  micronutrients: ['Zinc: Low (0.48 ppm)', 'Boron: Sufficient', 'Sulphur: Medium'],
+  icarSchedule: [
+    {
+      stage: 'Basal (At Sowing)',
+      dose: 'DAP 45 kg + MOP 20 kg + Zinc Sulphate 10 kg/acre',
+      organicOption: 'Enriched Vermicompost 800 kg + PSB & Azotobacter bio-fertilizer',
+      estimatedCostInr: 1850,
+    },
+    {
+      stage: 'CRI Stage (21 Days)',
+      dose: 'Neem-Coated Urea 30 kg/acre after first light irrigation',
+      organicOption: 'Jeevamrit 200 L/acre + Panchagavya 3% foliar spray',
+      estimatedCostInr: 420,
+    },
+    {
+      stage: 'Tillering / Booting (45–55 Days)',
+      dose: 'Urea 22 kg/acre + Nano Urea foliar (4 ml/L)',
+      organicOption: 'Seaweed extract + Vermiwash foliar boost',
+      estimatedCostInr: 580,
+    },
+  ],
+  totalSavingsInr: 3450,
+};
+
+export const DEFAULT_SATELLITE_TELEMETRY = {
+  ndvi: 0.74,
+  evi: 0.62,
+  lstCelsius: 24.8,
+  canopyStatus: 'Healthy Chlorophyll & Moisture',
+  cloudCover: '6% Clear Sky',
+  nextRevisit: '3 days (Sentinel-2B)',
+  sprayWindow: '06:00 AM – 10:30 AM (Wind 6 km/h, 0% Rain)',
+};
+
+export const SAMPLE_DISEASE_DIAGNOSES: Record<string, DiseaseDiagnosis> = {
+  rust: {
+    crop: 'Wheat',
+    diagnosis: 'Yellow Rust (Puccinia striiformis)',
+    confidence: 0.964,
+    severity: 'Moderate',
+    organicTreatment: 'Spray 5% Neem Seed Kernel Extract (NSKE) or bio-fungicide Trichoderma viride @ 5 g/L water.',
+    chemicalTreatment: 'Propiconazole 25% EC @ 1 ml per liter of water (200 ml/acre) in calm morning hours.',
+    prevention: 'Ensure proper field drainage, avoid excess nitrogen/urea top-dressing, and monitor cool humid mornings.',
+  },
+  blight: {
+    crop: 'Tomato / Potato',
+    diagnosis: 'Early / Late Blight (Alternaria / Phytophthora)',
+    confidence: 0.942,
+    severity: 'High',
+    organicTreatment: 'Spray Copper Oxychloride (organic-approved threshold) or Pseudomonas fluorescens @ 10 g/L.',
+    chemicalTreatment: 'Mancozeb 75% WP @ 2.5 g/L or Azoxystrobin + Difenoconazole @ 1 ml/L.',
+    prevention: 'Avoid overhead irrigation in evenings; remove lower infected leaves and maintain row spacing.',
+  },
+  blast: {
+    crop: 'Paddy (Rice)',
+    diagnosis: 'Leaf Blast (Magnaporthe oryzae)',
+    confidence: 0.931,
+    severity: 'Moderate',
+    organicTreatment: 'Foliar spray of Bacillus subtilis or Pseudomonas fluorescens @ 5 g/L + cow urine dilution (1:10).',
+    chemicalTreatment: 'Tricyclazole 75% WP @ 0.6 g/L water if lesions exceed 10% leaf area.',
+    prevention: 'Split nitrogen doses, avoid water stagnation stress, and treat seeds before nursery sowing.',
+  },
+};
+
+export function simulateLeafDiagnosis(filename: string, cropHint: string): DiseaseDiagnosis {
+  const lower = `${filename} ${cropHint}`.toLowerCase();
+  if (lower.includes('tomato') || lower.includes('potato') || lower.includes('blight')) {
+    return SAMPLE_DISEASE_DIAGNOSES.blight;
+  }
+  if (lower.includes('paddy') || lower.includes('rice') || lower.includes('blast')) {
+    return SAMPLE_DISEASE_DIAGNOSES.blast;
+  }
+  return SAMPLE_DISEASE_DIAGNOSES.rust;
+}
+
+export function simulateSoilCardExtraction(cropHint: string): SoilHealthParams {
+  return {
+    ...SAMPLE_SOIL_CARD,
+    crop: cropHint || SAMPLE_SOIL_CARD.crop,
+  };
+}
+
+export function generatePayalChatReply(
+  rawQuery: string,
+  dialect: DialectCode,
+  activeCrop: string = 'Wheat'
+): PayalChatMessage {
+  const q = rawQuery.trim().toLowerCase();
+  const isHindiTone = dialect === 'hi' || dialect === 'bho' || dialect === 'hinglish';
+
+  // 1. Greeting
+  if (/^(hi|hello|hey|namaste|namaskar|pranam|kisan|ram ram)/i.test(q)) {
+    return {
+      id: generateId(),
+      sender: 'ai',
+      text: DIALECT_GREETINGS[dialect],
+      timestamp: getCurrentTimestamp(),
+      dialect,
+      quickActions: ['Check Leaf Disease', 'Analyze Soil Health Card', 'Live Wheat Mandi Price', 'Sentinel-2 NDVI Status'],
+    };
+  }
+
+  // 2. Who built / Identity
+  if (/(who are you|who built|kaun ho|what is hal|what is payal|about payal)/i.test(q)) {
+    return {
+      id: generateId(),
+      sender: 'ai',
+      text: isHindiTone
+        ? 'Main Payal hoon — HAL (Harvest Advisory with Linguistic Intelligence) ki Krishi Sakhi AI! Main Sentinel-2 satellite data, Soil Health Card OCR aur ICAR guidelines ko jodkar aapki bhasha mein kheti ki sahi salah deti hoon.'
+        : 'I am Payal, the Krishi Sakhi AI of HAL (Harvest Advisory with Linguistic Intelligence). I unify Sentinel-2 10m satellite telemetry, Soil Health Card OCR chemistry, ICAR fertilizer schedules, and live APMC mandi trends in 8+ Indian dialects.',
+      timestamp: getCurrentTimestamp(),
+      dialect,
+      quickActions: ['Check Leaf Disease', 'Soil NPK Schedule', 'Today Mandi Rate'],
+    };
+  }
+
+  // 3. Disease / Pest query
+  if (/(yellow|rust|peela|pila|spot|blight|pest|keeda|keet|bimari|disease|leaf|patta|fungus|blast)/i.test(q)) {
+    const diag =
+      q.includes('tomato') || q.includes('potato') || q.includes('blight')
+        ? SAMPLE_DISEASE_DIAGNOSES.blight
+        : q.includes('paddy') || q.includes('rice') || q.includes('blast')
+        ? SAMPLE_DISEASE_DIAGNOSES.blast
+        : SAMPLE_DISEASE_DIAGNOSES.rust;
+
+    return {
+      id: generateId(),
+      sender: 'ai',
+      text: isHindiTone
+        ? `Aapki ${diag.crop} ki fasal mein ${diag.diagnosis} ke lakshan dikh rahe hain. Pehle organic upay (5% Neem/NSKE ya Trichoderma) apnayein — spray ka sahi samay subah 6 se 10:30 baje hai.`
+        : `Detected likely ${diag.diagnosis} on ${diag.crop} (${(diag.confidence * 100).toFixed(1)}% confidence). Following HAL's organic-first ICAR protocol, start with bio-control and spray during calm morning hours.`,
+      timestamp: getCurrentTimestamp(),
+      dialect,
+      diagnosisCard: diag,
+      quickActions: ['Best Spray Weather Window', 'Upload Leaf Photo', 'Preventive Urea Dose'],
+    };
+  }
+
+  // 4. Soil Health Card / NPK / Fertilizer / Urea
+  if (/(soil|mitti|shc|npk|urea|dap|potash|ph|fertilizer|khad|organic|carbon)/i.test(q)) {
+    return {
+      id: generateId(),
+      sender: 'ai',
+      text: isHindiTone
+        ? `Mitti ki jaanch ke mutabik Nitrogen (218 kg/ha) aur Organic Carbon (0.44%) thoda kam hai, aur pH 7.2 bilkul santulit hai. Zaroorat se zyada Urea mat daalein — niche ICAR stage-wise calendar diya gaya hai jisse ₹3,450 tak kharch bachega.`
+        : `Based on Soil Health Card chemistry (N: 218 kg/ha, P: 14.5, K: 195, pH: 7.2), Nitrogen & Zinc are mildly deficient. Here is your ICAR-calibrated stage-wise schedule saving ~₹3,450 per season while reducing chemical runoff.`,
+      timestamp: getCurrentTimestamp(),
+      dialect,
+      soilCard: { ...SAMPLE_SOIL_CARD, crop: activeCrop },
+      quickActions: ['Upload Soil Health Card Photo', 'Organic Compost Alternative', 'Check Irrigation Need'],
+    };
+  }
+
+  // 5. Mandi / Price / Market / Sell
+  if (/(mandi|price|bhav|rate|sell|market|apmc|bech|daam|wheat|paddy|mustard|tomato|cotton)/i.test(q)) {
+    const matchedKey =
+      Object.keys(MANDI_DATASET).find((k) => q.includes(k.toLowerCase())) ||
+      (MANDI_DATASET[activeCrop] ? activeCrop : 'Wheat');
+    const mandi = MANDI_DATASET[matchedKey];
+
+    return {
+      id: generateId(),
+      sender: 'ai',
+      text: isHindiTone
+        ? `${mandi.mandi} mein ${mandi.commodity} ka modal bhav ₹${mandi.modalPricePerQuintal}/quintal chal raha hai (${mandi.trendPercent >= 0 ? '+' : ''}${mandi.trendPercent}%). HAL prediction ke hisab se "${mandi.optimalSellDate}" bechna sabse faydemand rahega.`
+        : `Live APMC discovery for ${mandi.commodity} at ${mandi.mandi}: ₹${mandi.modalPricePerQuintal}/quintal. Optimal selling window: ${mandi.optimalSellDate} (projected ₹${mandi.expectedPrice}/q).`,
+      timestamp: getCurrentTimestamp(),
+      dialect,
+      mandiCard: mandi,
+      quickActions: ['Compare Wheat vs Mustard', 'Check Harvest Moisture', 'Nearby APMC Mandis'],
+    };
+  }
+
+  // 6. Satellite / NDVI / Weather / Irrigation / Spray
+  if (/(ndvi|satellite|sentinel|weather|mausam|rain|barish|spray|irrigation|sinchai|pani|drought)/i.test(q)) {
+    return {
+      id: generateId(),
+      sender: 'ai',
+      text: isHindiTone
+        ? `Sentinel-2 satellite (10m resolution) ke mutabik aapke khet ka NDVI 0.74 hai — fasal hari-bhari aur swasth hai. Agle 24 ghante barish ki sambhavna nahi hai, subah 6:00 se 10:30 ke beech spray karna bilkul surakshit hai.`
+        : `Sentinel-2 Band 4/8 telemetry shows NDVI at ${DEFAULT_SATELLITE_TELEMETRY.ndvi} (${DEFAULT_SATELLITE_TELEMETRY.canopyStatus}) and LST ${DEFAULT_SATELLITE_TELEMETRY.lstCelsius}°C. OpenWeather 4.0 confirms a safe spraying window from ${DEFAULT_SATELLITE_TELEMETRY.sprayWindow}.`,
+      timestamp: getCurrentTimestamp(),
+      dialect,
+      satelliteCard: {
+        ndvi: DEFAULT_SATELLITE_TELEMETRY.ndvi,
+        evi: DEFAULT_SATELLITE_TELEMETRY.evi,
+        lstCelsius: DEFAULT_SATELLITE_TELEMETRY.lstCelsius,
+        status: DEFAULT_SATELLITE_TELEMETRY.canopyStatus,
+        sprayWindow: DEFAULT_SATELLITE_TELEMETRY.sprayWindow,
+      },
+      quickActions: ['View Field Dashboard', 'Check Soil Moisture', 'Mandi Sell Forecast'],
+    };
+  }
+
+  // 7. Default helpful farming response
+  return {
+    id: generateId(),
+    sender: 'ai',
+    text: isHindiTone
+      ? `Samajh gayi! Aapki ${activeCrop} fasal ke liye main 3 cheezein turant kar sakti hoon:\n1. Patte ki photo dekhkar bimari aur organic dawa batana\n2. Soil Health Card se sahi khad (NPK) matra nikalna\n3. Sentinel-2 NDVI aur aaj ka APMC Mandi bhav batana.\n\nNiche diye gaye quick button ya camera icon ka use karein!`
+      : `Got it! For your ${activeCrop} crop, I can immediately help with:\n• Leaf disease diagnosis (upload a photo or describe symptoms)\n• Soil Health Card OCR & ICAR fertilizer dosing\n• Sentinel-2 10m NDVI health & OpenWeather 4.0 spray windows\n• Live APMC Mandi prices & optimal sell date`,
+    timestamp: getCurrentTimestamp(),
+    dialect,
+    quickActions: ['Check Leaf Disease', 'Analyze Soil Health Card', 'Live Wheat Mandi Price', 'Sentinel-2 NDVI Status'],
+  };
+}

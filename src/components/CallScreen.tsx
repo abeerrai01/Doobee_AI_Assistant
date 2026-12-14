@@ -48,8 +48,8 @@ const CallScreenInner: React.FC<{
 
   useEffect(() => {
     const greetingText = standardPreset
-      ? `Hello! I am BIS Saarthi. I see you are inquiring about ${standardPreset}. Which language would you prefer: English, Hindi, or Hinglish?`
-      : 'Hello! I am BIS Saarthi, your assistant for Indian Standards, ISI certification, and gold hallmarking. How can I assist you today?';
+      ? `Namaste! I am Payal (HAL Krishi Sakhi). I see you are asking about ${standardPreset}. Which Indian dialect would you prefer?`
+      : 'Namaste! I am Payal, your HAL Krishi Sakhi assistant for crop health, Soil Health Card OCR, Sentinel-2 NDVI, and Mandi prices.';
 
     setMessages([
       {
@@ -121,24 +121,20 @@ const CallScreenInner: React.FC<{
 
   return (
     <div className="w-full max-w-xl h-full flex flex-col items-center justify-between p-4 bg-white">
-      {/* Top Bar */}
       <div className="w-full flex items-center justify-between pb-2 border-b border-slate-200">
         <ConnectionStatus callState={callState} agentState={agentState} />
         <Timer seconds={durationSeconds} isConnected={isConnected} />
       </div>
 
-      {/* Main Avatar */}
       <div className="flex-1 flex flex-col items-center justify-center py-4">
         <Avatar agentState={agentState} audioLevel={audioLevel} />
         <AudioVisualizer agentState={agentState} audioLevel={audioLevel} />
       </div>
 
-      {/* Transcript Window */}
       <div className="w-full mb-3">
         <Transcript messages={messages} />
       </div>
 
-      {/* Controls */}
       <CallControls
         isMuted={isMuted}
         isSpeakerOn={isSpeakerOn}

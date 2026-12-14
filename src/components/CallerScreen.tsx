@@ -8,39 +8,57 @@ import {
 import { RoomEvent, Track, TrackPublication, Participant } from 'livekit-client';
 import { motion } from 'framer-motion';
 import {
-  Menu,
   Mic,
   MicOff,
   PhoneCall,
   PhoneOff,
   Loader2,
   Volume2,
-  ShieldCheck,
+  Sprout,
   Maximize,
   Minimize,
-  Sparkles,
-  HelpCircle,
-  FileCheck2,
+  MessageSquare,
+  Satellite,
+  Languages,
+  ChevronUp,
+  ChevronDown,
 } from 'lucide-react';
 
 import { WhiteOrb } from './RedOrb';
-import { BISSummaryCard } from './BISSummaryCard';
-import { CallState, AgentState, StartSessionResponse, TranscriptMessage, BISInquirySummary } from '../types';
+import { FarmAdvisorySummaryCard } from './BISSummaryCard';
+import { PayalChatInterface } from './PayalChatInterface';
+import { FieldHubDashboard } from './FieldHubDashboard';
+import { Transcript } from './Transcript';
+import {
+  CallState,
+  AgentState,
+  StartSessionResponse,
+  TranscriptMessage,
+  FarmAdvisorySummary,
+  AppViewMode,
+  DialectCode,
+  PayalChatMessage,
+} from '../types';
 import { useAudioLevel } from '../hooks/useAudioLevel';
 import { startVoiceSession } from '../services/api';
-import { extractBISInquiryFromTranscript } from '../utils/summaryExtractor';
+import { extractFarmAdvisoryFromTranscript } from '../utils/summaryExtractor';
 import { generateId, getCurrentTimestamp } from '../utils/formatters';
-import { getFastReply } from '../services/bisSaarthi';
+import { DIALECT_GREETINGS, SUPPORTED_DIALECTS } from '../services/payalAgri';
 import blueSphereImg from '../assets/blue-sphere.jpg';
 
-const QUICK_PROMPTS = [
-  'IS 10500 Drinking Water',
-  'Gold Hallmarking 6-Digit HUID',
-  'CRS Electronics Registration',
-  'ISI Mark & CM/L Verification',
+const QUICK_FARM_PROMPTS = [
+  'Yellow Rust Leaf Check',
+  'Soil Health Card NPK',
+  'Sentinel-2 NDVI Status',
+  'Live Wheat Mandi Price',
 ];
 
 export const CallerScreen: React.FC = () => {
+  const [viewMode, setViewMode] = useState<AppViewMode>('chat');
+  const [dialect, setDialect] = useState<DialectCode>('hinglish');
+  const [activeCrop, setActiveCrop] = useState<string>('Wheat');
+  const [queuedChatPrompt, setQueuedChatPrompt] = useState<string | null>(null);
+
   const [callState, setCallState] = useState<CallState>('idle');
   const [agentState, setAgentState] = useState<AgentState>('idle');
   const [sessionCredentials, setSessionCredentials] = useState<StartSessionResponse | null>(null);
@@ -48,8 +66,8 @@ export const CallerScreen: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isMuted, setIsMuted] = useState<boolean>(false);
 
-  // Post-Call Standards Advisory Summary State
-  const [summaryDetails, setSummaryDetails] = useState<BISInquirySummary | null>(null);
+  // Post-Call / Post-Chat Farm Advisory Summary State
+  const [summaryDetails, setSummaryDetails] = useState<FarmAdvisorySummary | null>(null);
   const [transcriptMessages, setTranscriptMessages] = useState<TranscriptMessage[]>([]);
 
   // Fullscreen state and 5-tap counter
@@ -58,7 +76,9 @@ export const CallerScreen: React.FC = () => {
   const [tapCount, setTapCount] = useState<number>(0);
   const lastTapTimeRef = useRef<number>(0);
 
-  // Listen to browser Fullscreen change events
+  const currentDialect =
+    SUPPORTED_DIALECTS.find((d) => d.code === dialect) || SUPPORTED_DIALECTS[1];
+
   useEffect(() => {
     const handleFsChange = () => {
       const isFs = !!(
@@ -80,20 +100,16 @@ export const CallerScreen: React.FC = () => {
     };
   }, []);
 
-  // Toggle browser Fullscreen mode with fallback to CSS pseudo-fullscreen for iOS Safari
   const toggleFullscreen = useCallback(async () => {
     const currentlyActive = isFullscreen || isPseudoFs;
 
     if (!currentlyActive) {
-      let nativeFsSuccess = false;
       try {
         const elem = document.documentElement;
         if (elem.requestFullscreen) {
           await elem.requestFullscreen();
-          nativeFsSuccess = true;
         } else if ((elem as any).webkitRequestFullscreen) {
           await (elem as any).webkitRequestFullscreen();
-          nativeFsSuccess = true;
         }
       } catch (err) {
         console.warn('Native fullscreen request rejected/unsupported:', err);
@@ -118,7 +134,6 @@ export const CallerScreen: React.FC = () => {
     }
   }, [isFullscreen, isPseudoFs]);
 
-  // 5-Tap Gesture on center orb to exit fullscreen
   const handleCenterTap = useCallback(() => {
     const now = Date.now();
     if (now - lastTapTimeRef.current < 1500) {
@@ -131,7 +146,7 @@ export const CallerScreen: React.FC = () => {
             } else if ((document as any).webkitExitFullscreen) {
               (document as any).webkitExitFullscreen();
             }
-          } catch (e) {}
+          } catch {}
         }
         setIsPseudoFs(false);
         setIsFullscreen(false);
@@ -145,21 +160,20 @@ export const CallerScreen: React.FC = () => {
     lastTapTimeRef.current = now;
   }, [tapCount]);
 
-  // Audio level generator for smooth visualizer and pearl orb
   const isSpeaking = agentState === 'speaking';
   const audioLevel = useAudioLevel(isSpeaking, agentState);
 
-  // Initiates connection to voice session
   const handleConnect = useCallback(async (presetPrompt?: string) => {
     if (isLoading) return;
+    setViewMode('voice');
     setIsLoading(true);
     setErrorMessage(null);
     setCallState('connecting');
     setSummaryDetails(null);
 
     const initialGreeting = presetPrompt
-      ? `Hello! Welcome to BIS Saarthi. How can I assist you with ${presetPrompt}?`
-      : 'Hello! I am BIS Saarthi. How can I help you with Indian Standards today?';
+      ? `Namaste! Main Payal hoon (HAL Krishi Sakhi). Aapne "${presetPrompt}" ke baare mein poocha hai — batayein main kya madad karoon?`
+      : DIALECT_GREETINGS[dialect];
 
     setTranscriptMessages([
       {
@@ -171,7 +185,6 @@ export const CallerScreen: React.FC = () => {
     ]);
 
     try {
-      // 1. Request microphone permission
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         stream.getTracks().forEach((t) => t.stop());
@@ -179,10 +192,8 @@ export const CallerScreen: React.FC = () => {
         console.warn('Microphone permission warning:', micErr);
       }
 
-      // 2. Fetch session credentials from backend API
-      console.log('Initiating BIS Saarthi voice session...');
+      console.log('Initiating Payal HAL voice session...');
       const session = await startVoiceSession();
-      console.log('Session created successfully:', session);
       setSessionCredentials(session);
       setCallState('connected');
       setAgentState('speaking');
@@ -191,28 +202,48 @@ export const CallerScreen: React.FC = () => {
         setAgentState('listening');
       }, 3500);
     } catch (error: any) {
-      console.error('Call initialization failed:', error);
-      setErrorMessage(error?.message || 'Failed to connect to BIS Saarthi server');
+      console.error('Payal call initialization failed:', error);
+      setErrorMessage(error?.message || 'Failed to connect to Payal AI voice server');
       setCallState('error');
     } finally {
       setIsLoading(false);
     }
-  }, [isLoading]);
+  }, [isLoading, dialect]);
 
-  // Handles disconnection and triggers extracted standards advisory summary
   const handleEndCall = useCallback(() => {
     setCallState('disconnected');
     setAgentState('idle');
     setSessionCredentials(null);
 
-    // Extract BIS standards inquiry details from accumulated transcript messages
-    const extracted = extractBISInquiryFromTranscript(transcriptMessages);
+    const extracted = extractFarmAdvisoryFromTranscript(
+      transcriptMessages,
+      `${currentDialect.nativeLabel} (${currentDialect.label})`,
+      activeCrop
+    );
     setSummaryDetails(extracted);
 
     setTimeout(() => {
       setCallState('idle');
     }, 500);
-  }, [transcriptMessages]);
+  }, [transcriptMessages, currentDialect, activeCrop]);
+
+  const handleGenerateChatSummary = useCallback(
+    (chatMessages: PayalChatMessage[]) => {
+      const converted: TranscriptMessage[] = chatMessages.map((m) => ({
+        id: m.id,
+        sender: m.sender,
+        text: m.text,
+        timestamp: m.timestamp,
+      }));
+      const extracted = extractFarmAdvisoryFromTranscript(
+        converted,
+        `${currentDialect.nativeLabel} (${currentDialect.label})`,
+        activeCrop
+      );
+      setSummaryDetails(extracted);
+    },
+    [currentDialect, activeCrop]
+  );
 
   const handleResetNewCall = useCallback(() => {
     setSummaryDetails(null);
@@ -220,7 +251,6 @@ export const CallerScreen: React.FC = () => {
     setTranscriptMessages([]);
   }, []);
 
-  // Lock mobile body touchmove to prevent rubber-banding
   useEffect(() => {
     const preventScroll = (e: TouchEvent) => {
       const target = e.target as HTMLElement;
@@ -239,12 +269,15 @@ export const CallerScreen: React.FC = () => {
   }, []);
 
   const isFsActive = isFullscreen || isPseudoFs;
+  const isInActiveVoiceCall = Boolean(sessionCredentials && callState === 'connected');
 
   return (
-    <div className={`w-full h-[100dvh] max-h-[100dvh] bg-slate-100 text-slate-900 flex flex-col items-center justify-center p-0 sm:p-4 selection:bg-blue-600 selection:text-white relative overflow-hidden fixed inset-0 touch-none overscroll-none select-none ${
-      isFsActive ? 'z-[9999]' : ''
-    }`}>
-      {/* Background Soft Pearl Aura Glow */}
+    <div
+      className={`w-full h-[100dvh] max-h-[100dvh] bg-emerald-50/50 text-slate-900 flex flex-col items-center justify-center p-0 sm:p-4 selection:bg-emerald-600 selection:text-white relative overflow-hidden fixed inset-0 touch-none overscroll-none select-none ${
+        isFsActive ? 'z-[9999]' : ''
+      }`}
+    >
+      {/* Background Soft Agritech Aura Glow */}
       <div
         className={`absolute inset-0 transition-all duration-700 pointer-events-none ${
           isSpeaking ? 'white-ambient-glow-speaking' : 'white-ambient-glow'
@@ -252,64 +285,112 @@ export const CallerScreen: React.FC = () => {
       />
 
       {/* Outer Phone Frame Container */}
-      <div className={`w-full h-[100dvh] max-h-[100dvh] ${
-        isFsActive
-          ? 'max-w-none rounded-none border-0'
-          : 'sm:min-h-0 sm:max-w-[420px] sm:h-[800px] sm:max-h-[94vh] sm:rounded-[48px] sm:border sm:border-slate-200/80 sm:shadow-2xl sm:shadow-slate-300/60'
-      } bg-white rounded-none border-0 flex flex-col justify-between p-4 pt-safe pb-safe sm:p-6 relative overflow-hidden z-10 touch-none overscroll-none`}>
-        
+      <div
+        className={`w-full h-[100dvh] max-h-[100dvh] ${
+          isFsActive
+            ? 'max-w-none rounded-none border-0'
+            : 'sm:min-h-0 sm:max-w-[440px] sm:h-[820px] sm:max-h-[94vh] sm:rounded-[44px] sm:border sm:border-emerald-200/80 sm:shadow-2xl sm:shadow-emerald-900/10'
+        } bg-white/95 rounded-none border-0 flex flex-col justify-between p-3.5 pt-safe pb-safe sm:p-5 relative overflow-hidden z-10 touch-none overscroll-none`}
+      >
         {/* Top Status & Header Bar */}
-        <header className="w-full flex items-center justify-between z-20 pt-1 sm:pt-2 px-1">
-          {/* Information / Help Badge */}
+        <header className="w-full flex items-center justify-between z-20 pt-0.5 px-0.5 pb-2 border-b border-slate-100">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-blue-50 border border-blue-200 flex items-center justify-center shadow-xs">
-              <FileCheck2 className="w-4 h-4 text-blue-700" />
+            <div className="w-8 h-8 rounded-xl bg-emerald-600 flex items-center justify-center shadow-sm shadow-emerald-200">
+              <Sprout className="w-4 h-4 text-white" />
             </div>
             <div className="flex flex-col">
-              <span className="text-xs font-bold tracking-tight text-slate-800">BIS Saarthi</span>
-              <span className="text-[9px] text-slate-500 font-medium -mt-0.5">Team AKRIX</span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-extrabold tracking-tight text-slate-900">
+                  Payal • HAL / हल
+                </span>
+                <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800">
+                  Krishi Sakhi
+                </span>
+              </div>
+              <span className="text-[9px] text-slate-500 font-medium -mt-0.5">
+                Space + Soil + Speech Agritech AI
+              </span>
             </div>
           </div>
 
-          {/* Fullscreen Toggle Button & Caller ID Avatar */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               onClick={(e) => {
                 e.preventDefault();
                 toggleFullscreen();
               }}
-              onPointerDown={(e) => {
-                e.preventDefault();
-                toggleFullscreen();
-              }}
-              title={isFsActive ? "Exit Fullscreen (or tap center 5 times)" : "Enter Fullscreen Mode"}
-              className="px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95 transition-all z-30 select-none"
+              title={isFsActive ? 'Exit Fullscreen (or tap orb 5 times)' : 'Enter Fullscreen Mode'}
+              className="px-2.5 py-1.5 rounded-full bg-slate-100 border border-slate-200 hover:bg-emerald-50 hover:border-emerald-200 text-slate-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer shadow-xs active:scale-95 transition-all z-30 select-none"
             >
               {isFsActive ? (
                 <>
-                  <Minimize className="w-3.5 h-3.5 text-slate-600" />
-                  <span>Exit FS</span>
+                  <Minimize className="w-3 h-3 text-slate-600" />
+                  <span>Exit</span>
                 </>
               ) : (
                 <>
-                  <Maximize className="w-3.5 h-3.5 text-slate-600" />
-                  <span>Fullscreen</span>
+                  <Maximize className="w-3 h-3 text-slate-600" />
+                  <span>Full</span>
                 </>
               )}
             </button>
 
-            <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-600 via-sky-500 to-indigo-600 p-[2px] shadow-xs">
+            <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-emerald-600 via-teal-500 to-amber-400 p-[2px] shadow-xs">
               <div className="w-full h-full rounded-full bg-white flex items-center justify-center overflow-hidden">
-                <img src={blueSphereImg} alt="BIS Saarthi" className="w-full h-full object-cover rounded-full" />
+                <img src={blueSphereImg} alt="Payal HAL" className="w-full h-full object-cover rounded-full" />
               </div>
             </div>
           </div>
         </header>
 
-        {/* Conditional Content: Standards Advisory vs Connected Call vs Disconnected */}
+        {/* Primary Mode Navigation Tabs (hidden during active call or summary modal) */}
+        {!isInActiveVoiceCall && !summaryDetails && (
+          <nav className="w-full grid grid-cols-3 gap-1.5 p-1 my-2 rounded-2xl bg-slate-100 border border-slate-200/80 z-20">
+            <button
+              type="button"
+              onClick={() => setViewMode('chat')}
+              className={`py-1.5 px-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                viewMode === 'chat'
+                  ? 'bg-white text-emerald-700 shadow-xs border border-emerald-100'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>Payal Chat</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setViewMode('voice')}
+              className={`py-1.5 px-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                viewMode === 'voice'
+                  ? 'bg-white text-emerald-700 shadow-xs border border-emerald-100'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <PhoneCall className="w-3.5 h-3.5" />
+              <span>Voice AI</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setViewMode('dashboard')}
+              className={`py-1.5 px-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                viewMode === 'dashboard'
+                  ? 'bg-white text-emerald-700 shadow-xs border border-emerald-100'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Satellite className="w-3.5 h-3.5" />
+              <span>Field Hub</span>
+            </button>
+          </nav>
+        )}
+
+        {/* Main Content Switcher */}
         {summaryDetails ? (
-          <BISSummaryCard summary={summaryDetails} onNewCall={handleResetNewCall} />
-        ) : sessionCredentials && callState === 'connected' ? (
+          <FarmAdvisorySummaryCard summary={summaryDetails} onNewCall={handleResetNewCall} />
+        ) : isInActiveVoiceCall && sessionCredentials ? (
           <LiveKitRoom
             serverUrl={sessionCredentials.livekitUrl}
             token={sessionCredentials.token}
@@ -320,7 +401,7 @@ export const CallerScreen: React.FC = () => {
               console.error('LiveKit Error:', err);
               setErrorMessage('LiveKit connection error');
             }}
-            className="w-full flex-1 flex flex-col items-center justify-between"
+            className="w-full flex-1 flex flex-col items-center justify-between min-h-0"
           >
             <RoomAudioRenderer />
             <ConnectedCallerUI
@@ -334,9 +415,31 @@ export const CallerScreen: React.FC = () => {
               onCenterTap={handleCenterTap}
               tapCount={tapCount}
               isFullscreen={isFullscreen}
+              transcriptMessages={transcriptMessages}
               setTranscriptMessages={setTranscriptMessages}
+              dialectLabel={`${currentDialect.nativeLabel} (${currentDialect.label})`}
             />
           </LiveKitRoom>
+        ) : viewMode === 'chat' ? (
+          <PayalChatInterface
+            dialect={dialect}
+            onChangeDialect={setDialect}
+            activeCrop={activeCrop}
+            onChangeCrop={setActiveCrop}
+            initialPrompt={queuedChatPrompt}
+            onConsumeInitialPrompt={() => setQueuedChatPrompt(null)}
+            onGenerateSummary={handleGenerateChatSummary}
+          />
+        ) : viewMode === 'dashboard' ? (
+          <FieldHubDashboard
+            activeCrop={activeCrop}
+            onChangeCrop={setActiveCrop}
+            onAskPayalInChat={(prompt) => {
+              setQueuedChatPrompt(prompt);
+              setViewMode('chat');
+            }}
+            onStartVoiceWithPrompt={(prompt) => handleConnect(prompt)}
+          />
         ) : (
           <DisconnectedCallerUI
             callState={callState}
@@ -348,6 +451,8 @@ export const CallerScreen: React.FC = () => {
             onCenterTap={handleCenterTap}
             tapCount={tapCount}
             isFullscreen={isFullscreen}
+            dialect={dialect}
+            onChangeDialect={setDialect}
           />
         )}
       </div>
@@ -365,6 +470,8 @@ interface DisconnectedCallerUIProps {
   onCenterTap?: () => void;
   tapCount?: number;
   isFullscreen?: boolean;
+  dialect: DialectCode;
+  onChangeDialect: (d: DialectCode) => void;
 }
 
 const DisconnectedCallerUI: React.FC<DisconnectedCallerUIProps> = ({
@@ -377,10 +484,31 @@ const DisconnectedCallerUI: React.FC<DisconnectedCallerUIProps> = ({
   onCenterTap,
   tapCount = 0,
   isFullscreen = false,
+  dialect,
+  onChangeDialect,
 }) => {
   return (
-    <div className="w-full flex-1 flex flex-col items-center justify-between z-10 pt-2 sm:pt-4">
-      {/* Center 3D White Pearl Sphere */}
+    <div className="w-full flex-1 flex flex-col items-center justify-between z-10 pt-1 min-h-0">
+      {/* Dialect Selector Pill */}
+      <div className="w-full flex items-center justify-center">
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 shadow-2xs">
+          <Languages className="w-3.5 h-3.5 text-emerald-600" />
+          <select
+            aria-label="Voice Dialect"
+            value={dialect}
+            onChange={(e) => onChangeDialect(e.target.value as DialectCode)}
+            className="bg-transparent text-[11px] font-bold outline-none cursor-pointer"
+          >
+            {SUPPORTED_DIALECTS.map((d) => (
+              <option key={d.code} value={d.code}>
+                {d.nativeLabel} — {d.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Center 3D Agritech Pearl Sphere */}
       <div className="flex-1 flex items-center justify-center">
         <WhiteOrb
           agentState={agentState}
@@ -393,20 +521,19 @@ const DisconnectedCallerUI: React.FC<DisconnectedCallerUIProps> = ({
       </div>
 
       {/* Main Headlines */}
-      <div className="text-center my-3 space-y-1.5 w-full">
-        {/* Caller ID Badge */}
-        <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-800 shadow-xs mx-auto">
-          <img src={blueSphereImg} alt="BIS Saarthi" className="w-4 h-4 rounded-full object-cover border border-blue-300" />
-          <span className="text-xs font-semibold">Caller ID: BIS Saarthi</span>
-          <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
+      <div className="text-center my-2 space-y-1.5 w-full">
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 shadow-xs mx-auto">
+          <img src={blueSphereImg} alt="Payal HAL" className="w-4 h-4 rounded-full object-cover border border-emerald-300" />
+          <span className="text-xs font-semibold">Krishi Sakhi: Payal (HAL)</span>
+          <Sprout className="w-3.5 h-3.5 text-emerald-600" />
         </div>
 
         <p className="text-xs font-medium text-slate-500 tracking-wide">
-          {callState === 'connecting' ? 'Connecting to BIS Saarthi...' : 'National Standards AI Assistant'}
+          {callState === 'connecting' ? 'Connecting to Payal Krishi Sakhi...' : 'Space + Soil + Speech Farming Voice AI'}
         </p>
 
-        <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 leading-tight">
-          How Can I Help With Indian Standards?
+        <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900 leading-tight">
+          Speak Naturally in Your Mother Tongue
         </h1>
 
         {errorMessage && (
@@ -416,13 +543,13 @@ const DisconnectedCallerUI: React.FC<DisconnectedCallerUIProps> = ({
         )}
 
         {/* Quick Topic Chips */}
-        <div className="flex flex-wrap justify-center gap-1.5 pt-2 max-w-sm mx-auto">
-          {QUICK_PROMPTS.map((prompt, idx) => (
+        <div className="flex flex-wrap justify-center gap-1.5 pt-1 max-w-sm mx-auto">
+          {QUICK_FARM_PROMPTS.map((prompt, idx) => (
             <button
               key={idx}
               onClick={() => onConnect(prompt)}
               disabled={isLoading}
-              className="text-[11px] px-2.5 py-1 rounded-full bg-slate-50 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-200 border border-slate-200 text-slate-600 font-medium transition-colors cursor-pointer shadow-2xs"
+              className="text-[11px] px-2.5 py-1 rounded-full bg-slate-50 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200 border border-slate-200 text-slate-600 font-medium transition-colors cursor-pointer shadow-2xs"
             >
               {prompt}
             </button>
@@ -431,26 +558,26 @@ const DisconnectedCallerUI: React.FC<DisconnectedCallerUIProps> = ({
       </div>
 
       {/* Bottom White Translucent Pill Control */}
-      <div className="w-full mb-2">
+      <div className="w-full mb-1">
         <motion.button
           whileHover={{ scale: 1.01 }}
           whileTap={{ scale: 0.98 }}
           onClick={() => onConnect()}
           disabled={isLoading}
-          className="w-full h-15 rounded-3xl white-pill-container px-5 flex items-center justify-between border border-slate-200 cursor-pointer group shadow-lg"
+          className="w-full h-14 rounded-3xl white-pill-container px-5 flex items-center justify-between border border-emerald-200 cursor-pointer group shadow-lg"
         >
-          <span className="text-slate-700 text-sm font-semibold group-hover:text-blue-700 transition-colors flex items-center gap-2">
+          <span className="text-slate-700 text-xs sm:text-sm font-semibold group-hover:text-emerald-700 transition-colors flex items-center gap-2">
             {isLoading ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-                <span>Connecting to BIS Saarthi...</span>
+                <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+                <span>Connecting to Payal...</span>
               </>
             ) : (
-              <span>Ask about Indian Standards, ISI, HUID...</span>
+              <span>Talk to Payal about Crops, Soil, Mandi...</span>
             )}
           </span>
 
-          <div className="w-10 h-10 rounded-full bg-blue-600 group-hover:bg-blue-700 text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-all">
+          <div className="w-10 h-10 rounded-full bg-emerald-600 group-hover:bg-emerald-700 text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-all">
             <PhoneCall className="w-4 h-4 fill-current" />
           </div>
         </motion.button>
@@ -470,7 +597,9 @@ interface ConnectedCallerUIProps {
   onCenterTap?: () => void;
   tapCount?: number;
   isFullscreen?: boolean;
+  transcriptMessages: TranscriptMessage[];
   setTranscriptMessages?: React.Dispatch<React.SetStateAction<TranscriptMessage[]>>;
+  dialectLabel: string;
 }
 
 const ConnectedCallerUI: React.FC<ConnectedCallerUIProps> = ({
@@ -484,13 +613,15 @@ const ConnectedCallerUI: React.FC<ConnectedCallerUIProps> = ({
   onCenterTap,
   tapCount = 0,
   isFullscreen = false,
+  transcriptMessages,
   setTranscriptMessages,
+  dialectLabel,
 }) => {
   const room = useRoomContext();
   const { localParticipant } = useLocalParticipant();
   const [audioUnlocked, setAudioUnlocked] = useState<boolean>(true);
+  const [showTranscript, setShowTranscript] = useState<boolean>(false);
 
-  // Guarantee microphone publishing & audio context unlock upon joining LiveKit room
   useEffect(() => {
     if (!room) return;
 
@@ -507,7 +638,7 @@ const ConnectedCallerUI: React.FC<ConnectedCallerUIProps> = ({
 
     const handleTrackSubscribed = (
       track: Track,
-      publication: TrackPublication,
+      _publication: TrackPublication,
       participant: Participant
     ) => {
       if (track.kind === Track.Kind.Audio) {
@@ -559,21 +690,16 @@ const ConnectedCallerUI: React.FC<ConnectedCallerUIProps> = ({
             },
           ]);
         }
-      } catch (e) {}
+      } catch {}
     };
 
     const handleActiveSpeakers = (speakers: Participant[]) => {
       const isRemoteSpeaking = speakers.some(
         (s) => localParticipant && s.identity !== localParticipant.identity
       );
-      const isUserSpeaking = speakers.some(
-        (s) => localParticipant && s.identity === localParticipant.identity
-      );
 
       if (isRemoteSpeaking) {
         setAgentState('speaking');
-      } else if (isUserSpeaking) {
-        setAgentState('listening');
       } else {
         setAgentState('listening');
       }
@@ -618,39 +744,49 @@ const ConnectedCallerUI: React.FC<ConnectedCallerUIProps> = ({
   };
 
   return (
-    <div className="w-full flex-1 flex flex-col items-center justify-between z-10 pt-2 sm:pt-4">
-      {/* Center 3D White Pearl Sphere */}
-      <div className="flex-1 flex items-center justify-center">
-        <WhiteOrb
-          agentState={agentState}
-          callState={callState}
-          audioLevel={audioLevel}
-          onClick={onCenterTap}
-          tapCount={tapCount}
-          isFullscreen={isFullscreen}
-        />
-      </div>
+    <div className="w-full flex-1 flex flex-col items-center justify-between z-10 pt-2 min-h-0">
+      {/* Center 3D Pearl Sphere or Live Transcript */}
+      {showTranscript ? (
+        <div className="w-full flex-1 flex flex-col justify-center min-h-0 py-2">
+          <Transcript messages={transcriptMessages} />
+        </div>
+      ) : (
+        <div className="flex-1 flex items-center justify-center">
+          <WhiteOrb
+            agentState={agentState}
+            callState={callState}
+            audioLevel={audioLevel}
+            onClick={onCenterTap}
+            tapCount={tapCount}
+            isFullscreen={isFullscreen}
+          />
+        </div>
+      )}
 
-      {/* Main Headlines */}
-      <div className="text-center my-3 space-y-1.5">
-        {/* Caller ID Badge */}
-        <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-800 shadow-xs mx-auto">
-          <img src={blueSphereImg} alt="BIS Saarthi" className="w-4 h-4 rounded-full object-cover border border-blue-300" />
-          <span className="text-xs font-semibold">Caller ID: BIS Saarthi</span>
+      {/* Main Headlines & Transcript Toggle */}
+      <div className="text-center my-2 space-y-1.5 w-full">
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 shadow-xs mx-auto">
+          <img src={blueSphereImg} alt="Payal HAL" className="w-4 h-4 rounded-full object-cover border border-emerald-300" />
+          <span className="text-xs font-semibold">Payal • {dialectLabel}</span>
         </div>
 
         <p className="text-xs font-medium text-slate-500 tracking-wide">
-          {agentState === 'speaking' ? 'BIS Saarthi Speaking...' : 'BIS Saarthi Listening...'}
+          {agentState === 'speaking' ? 'Payal Speaking...' : 'Payal Listening...'}
         </p>
 
-        <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 leading-tight">
-          Bureau of Indian Standards Advisory
-        </h1>
+        <button
+          type="button"
+          onClick={() => setShowTranscript((v) => !v)}
+          className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 border border-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer transition-colors"
+        >
+          {showTranscript ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+          <span>{showTranscript ? 'Show Voice Orb' : `Live Transcript (${transcriptMessages.length})`}</span>
+        </button>
 
         {!audioUnlocked && (
           <button
             onClick={unlockAudioManually}
-            className="mt-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-300 text-xs text-blue-700 flex items-center gap-1.5 mx-auto cursor-pointer animate-bounce shadow-xs"
+            className="mt-1 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-300 text-xs text-emerald-700 flex items-center gap-1.5 mx-auto cursor-pointer animate-bounce shadow-xs"
           >
             <Volume2 className="w-3.5 h-3.5" /> Tap to Enable Audio Output
           </button>
@@ -658,24 +794,23 @@ const ConnectedCallerUI: React.FC<ConnectedCallerUIProps> = ({
       </div>
 
       {/* Bottom White Translucent Pill Control */}
-      <div className="w-full mb-2">
-        <div className="w-full h-15 rounded-3xl white-pill-container px-5 flex items-center justify-between border border-slate-200 shadow-lg">
+      <div className="w-full mb-1">
+        <div className="w-full h-14 rounded-3xl white-pill-container px-5 flex items-center justify-between border border-emerald-200 shadow-lg">
           <button
             onClick={toggleMic}
-            className="flex items-center gap-3 text-slate-700 text-sm font-semibold hover:text-blue-700 cursor-pointer"
+            className="flex items-center gap-2.5 text-slate-700 text-xs sm:text-sm font-semibold hover:text-emerald-700 cursor-pointer"
           >
             {isMuted ? (
               <MicOff className="w-5 h-5 text-rose-500" />
             ) : (
-              <Mic className="w-5 h-5 text-blue-600 animate-pulse" />
+              <Mic className="w-5 h-5 text-emerald-600 animate-pulse" />
             )}
             <span>{isMuted ? 'Microphone Muted' : 'Listening...'}</span>
           </button>
 
           <div className="flex items-center gap-3">
-            {/* Waveform indicator */}
             <div className="flex items-center gap-0.5">
-              {[0.4, 0.9, 0.6, 1, 0.5].map((val, idx) => (
+              {[0.4, 0.9, 0.6, 1, 0.5].map((_, idx) => (
                 <motion.span
                   key={idx}
                   animate={{
@@ -686,12 +821,11 @@ const ConnectedCallerUI: React.FC<ConnectedCallerUIProps> = ({
                     repeat: Infinity,
                     delay: idx * 0.1,
                   }}
-                  className="w-1 bg-blue-600 rounded-full"
+                  className="w-1 bg-emerald-600 rounded-full"
                 />
               ))}
             </div>
 
-            {/* End Call button */}
             <button
               onClick={onEndCall}
               className="w-9 h-9 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center shadow-md transition-transform active:scale-95 cursor-pointer"

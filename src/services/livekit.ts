@@ -1,5 +1,5 @@
 /**
- * Audio constraints configuration for crystal clear voice processing in BIS Saarthi
+ * Audio constraints configuration for low-bandwidth rural voice clarity in Payal (HAL)
  */
 export function getRecommendedAudioPublishOptions() {
   return {
