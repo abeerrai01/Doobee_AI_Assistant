@@ -1,19 +1,24 @@
 import { StartSessionResponse, DiseaseDiagnosis, SoilHealthParams, MandiPriceTrend } from '../types';
 
-const VOICE_BACKEND_URL = 'https://theabeerrai-payal-2-0.hf.space/start';
+const PAYAL_VOICE_BACKEND_URL = (import.meta as any).env?.VITE_PAYAL_VOICE_URL || '';
 const HAL_API_BASE = (import.meta as any).env?.VITE_HAL_API_URL || '';
 
 /**
- * Initiates a LiveKit voice session with Payal (Krishi Sakhi / HAL).
- * Returns livekitUrl, token, roomName, and identity.
+ * Initiates a remote LiveKit voice session ONLY if VITE_PAYAL_VOICE_URL is configured
+ * for a dedicated Payal HAL backend. Otherwise CallerScreen uses the built-in Payal Voice AI engine.
  */
-export async function startVoiceSession(): Promise<StartSessionResponse> {
+export async function startRemotePayalVoiceSession(): Promise<StartSessionResponse | null> {
+  if (!PAYAL_VOICE_BACKEND_URL) {
+    return null;
+  }
+
   try {
-    const response = await fetch(VOICE_BACKEND_URL, {
+    const response = await fetch(PAYAL_VOICE_BACKEND_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
+      body: JSON.stringify({ agent: 'payal-hal' }),
     });
 
     if (!response.ok) {
@@ -28,8 +33,8 @@ export async function startVoiceSession(): Promise<StartSessionResponse> {
 
     return data;
   } catch (error: any) {
-    console.error('API Error starting Payal voice session:', error);
-    throw new Error(error?.message || 'Network error connecting to Payal AI voice backend');
+    console.warn('Remote Payal LiveKit backend unavailable, using built-in Payal Voice AI:', error);
+    return null;
   }
 }
 

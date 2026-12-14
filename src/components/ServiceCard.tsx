@@ -51,6 +51,3 @@ export const AgritechModuleCard: React.FC<AgritechModuleCardProps> = ({
     </motion.div>
   );
 };
-
-export const BISDepartmentCard = AgritechModuleCard;
-export const ServiceCard = AgritechModuleCard;

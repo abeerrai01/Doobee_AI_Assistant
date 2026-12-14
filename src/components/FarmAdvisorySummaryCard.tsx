@@ -76,7 +76,6 @@ ${summary.notes}
       <div className="absolute -bottom-20 -left-20 w-44 h-44 bg-amber-100/60 rounded-full blur-3xl pointer-events-none" />
 
       <div>
-        {/* Header Banner */}
         <div className="flex flex-col items-center text-center pb-3 border-b border-slate-200">
           <motion.div
             initial={{ scale: 0 }}
@@ -101,7 +100,6 @@ ${summary.notes}
           </p>
         </div>
 
-        {/* Satellite & Soil Snapshot */}
         <div className="mt-3 p-3 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 space-y-2">
           <div className="flex items-center justify-between text-xs">
             <span className="text-slate-600 font-medium flex items-center gap-1.5">
@@ -124,7 +122,6 @@ ${summary.notes}
           )}
         </div>
 
-        {/* Organic-First Remedies */}
         <div className="mt-3">
           <h3 className="text-[11px] font-bold text-emerald-800 uppercase tracking-wider mb-1.5 flex items-center gap-1">
             <Leaf className="w-3.5 h-3.5 text-emerald-600" /> Organic-First Remediation
@@ -139,7 +136,6 @@ ${summary.notes}
           </ul>
         </div>
 
-        {/* ICAR Guidance */}
         <div className="mt-3">
           <h3 className="text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
             ICAR Agronomic Guidance
@@ -154,7 +150,6 @@ ${summary.notes}
           </ul>
         </div>
 
-        {/* Official Agritech Portals */}
         <div className="mt-3 pt-2 border-t border-slate-200">
           <h3 className="text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
             Official Farmer Portals
@@ -176,7 +171,6 @@ ${summary.notes}
         </div>
       </div>
 
-      {/* Footer Controls */}
       <div className="mt-4 pt-3 border-t border-slate-200 flex items-center gap-2">
         <button
           onClick={handleDownloadAdvisory}
@@ -191,12 +185,9 @@ ${summary.notes}
           className="h-10 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer border border-slate-200"
         >
           <RotateCcw className="w-3.5 h-3.5 text-slate-600" />
-          <span>New Call</span>
+          <span>New Session</span>
         </button>
       </div>
     </motion.div>
   );
 };
-
-export const BISSummaryCard = FarmAdvisorySummaryCard;
-export const BookingSummaryCard = FarmAdvisorySummaryCard;

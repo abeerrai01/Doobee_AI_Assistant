@@ -155,14 +155,9 @@ export interface FarmAdvisorySummary {
   createdAt: string;
 }
 
-// Backwards-compatible aliases
-export type BISInquirySummary = FarmAdvisorySummary;
-export type BISSchemeType = HALAdvisoryCategory;
-
 export interface AgritechModuleInfo {
   code: string;
   name: string;
   description: string;
   exampleMetric: string;
 }
-export type BISDepartmentInfo = AgritechModuleInfo;

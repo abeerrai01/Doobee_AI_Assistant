@@ -108,7 +108,3 @@ export function extractFarmAdvisoryFromTranscript(
     createdAt: getCurrentTimestamp(),
   };
 }
-
-// Backwards-compatible aliases
-export const extractBISInquiryFromTranscript = extractFarmAdvisoryFromTranscript;
-export const extractBookingDetailsFromTranscript = extractFarmAdvisoryFromTranscript;

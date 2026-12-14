@@ -35,6 +35,11 @@ import {
   fetchHalDiseaseChat,
 } from '../services/api';
 import { generateId, getCurrentTimestamp } from '../utils/formatters';
+import {
+  speakAsPayal,
+  stopPayalSpeech,
+  unlockPayalAudio,
+} from '../utils/payalVoiceEngine';
 
 interface PayalChatInterfaceProps {
   dialect: DialectCode;
@@ -75,7 +80,7 @@ export const PayalChatInterface: React.FC<PayalChatInterfaceProps> = ({
   const [inputValue, setInputValue] = useState<string>('');
   const [isTyping, setIsTyping] = useState<boolean>(false);
   const [isDictating, setIsDictating] = useState<boolean>(false);
-  const [ttsEnabled, setTtsEnabled] = useState<boolean>(false);
+  const [ttsEnabled, setTtsEnabled] = useState<boolean>(true);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const leafInputRef = useRef<HTMLInputElement>(null);
@@ -95,23 +100,17 @@ export const PayalChatInterface: React.FC<PayalChatInterfaceProps> = ({
   }, [messages, isTyping]);
 
   const speakReply = (text: string) => {
-    if (!ttsEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      return;
-    }
-    try {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = currentDialectObj.speechLang;
-      utterance.rate = 0.98;
-      window.speechSynthesis.speak(utterance);
-    } catch {
-      // Ignore speech synthesis errors on unsupported browsers
-    }
+    if (!ttsEnabled) return;
+    speakAsPayal({
+      text,
+      lang: currentDialectObj.speechLang,
+    });
   };
 
   const handleSendMessage = async (textOverride?: string) => {
     const raw = (textOverride ?? inputValue).trim();
     if (!raw || isTyping) return;
+    unlockPayalAudio();
 
     const userMsg: PayalChatMessage = {
       id: generateId(),
@@ -321,8 +320,14 @@ export const PayalChatInterface: React.FC<PayalChatInterfaceProps> = ({
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            onClick={() => setTtsEnabled((v) => !v)}
-            title={ttsEnabled ? 'Disable Payal Voice Readout' : 'Enable Payal Voice Readout'}
+            onClick={() => {
+              unlockPayalAudio();
+              setTtsEnabled((v) => {
+                if (v) stopPayalSpeech();
+                return !v;
+              });
+            }}
+            title={ttsEnabled ? 'Mute Payal Voice Readout' : 'Enable Payal Voice Readout'}
             className={`p-1.5 rounded-full border text-xs transition-colors cursor-pointer ${
               ttsEnabled
                 ? 'bg-emerald-600 border-emerald-600 text-white'

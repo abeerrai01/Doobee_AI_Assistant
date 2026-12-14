@@ -5,7 +5,7 @@ import {
   useRoomContext,
   useLocalParticipant,
 } from '@livekit/components-react';
-import { RoomEvent, Track, TrackPublication, Participant } from 'livekit-client';
+import { RoomEvent, Participant } from 'livekit-client';
 import { motion } from 'framer-motion';
 import {
   Mic,
@@ -14,6 +14,7 @@ import {
   PhoneOff,
   Loader2,
   Volume2,
+  VolumeX,
   Sprout,
   Maximize,
   Minimize,
@@ -22,10 +23,11 @@ import {
   Languages,
   ChevronUp,
   ChevronDown,
+  Send,
 } from 'lucide-react';
 
 import { WhiteOrb } from './RedOrb';
-import { FarmAdvisorySummaryCard } from './BISSummaryCard';
+import { FarmAdvisorySummaryCard } from './FarmAdvisorySummaryCard';
 import { PayalChatInterface } from './PayalChatInterface';
 import { FieldHubDashboard } from './FieldHubDashboard';
 import { Transcript } from './Transcript';
@@ -40,10 +42,20 @@ import {
   PayalChatMessage,
 } from '../types';
 import { useAudioLevel } from '../hooks/useAudioLevel';
-import { startVoiceSession } from '../services/api';
+import { startRemotePayalVoiceSession } from '../services/api';
 import { extractFarmAdvisoryFromTranscript } from '../utils/summaryExtractor';
 import { generateId, getCurrentTimestamp } from '../utils/formatters';
-import { DIALECT_GREETINGS, SUPPORTED_DIALECTS } from '../services/payalAgri';
+import {
+  DIALECT_GREETINGS,
+  SUPPORTED_DIALECTS,
+  generatePayalChatReply,
+} from '../services/payalAgri';
+import {
+  playConnectChime,
+  speakAsPayal,
+  stopPayalSpeech,
+  unlockPayalAudio,
+} from '../utils/payalVoiceEngine';
 import blueSphereImg from '../assets/blue-sphere.jpg';
 
 const QUICK_FARM_PROMPTS = [
@@ -62,9 +74,11 @@ export const CallerScreen: React.FC = () => {
   const [callState, setCallState] = useState<CallState>('idle');
   const [agentState, setAgentState] = useState<AgentState>('idle');
   const [sessionCredentials, setSessionCredentials] = useState<StartSessionResponse | null>(null);
+  const [isLocalVoiceCall, setIsLocalVoiceCall] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [isSpeakerOn, setIsSpeakerOn] = useState<boolean>(true);
 
   // Post-Call / Post-Chat Farm Advisory Summary State
   const [summaryDetails, setSummaryDetails] = useState<FarmAdvisorySummary | null>(null);
@@ -165,26 +179,48 @@ export const CallerScreen: React.FC = () => {
 
   const handleConnect = useCallback(async (presetPrompt?: string) => {
     if (isLoading) return;
+    unlockPayalAudio();
+    playConnectChime();
+
     setViewMode('voice');
     setIsLoading(true);
     setErrorMessage(null);
     setCallState('connecting');
     setSummaryDetails(null);
+    setIsMuted(false);
 
     const initialGreeting = presetPrompt
-      ? `Namaste! Main Payal hoon (HAL Krishi Sakhi). Aapne "${presetPrompt}" ke baare mein poocha hai — batayein main kya madad karoon?`
+      ? generatePayalChatReply(presetPrompt, dialect, activeCrop).text
       : DIALECT_GREETINGS[dialect];
 
-    setTranscriptMessages([
-      {
-        id: generateId(),
-        sender: 'ai',
-        text: initialGreeting,
-        timestamp: getCurrentTimestamp(),
-      },
-    ]);
+    const initialMessages: TranscriptMessage[] = presetPrompt
+      ? [
+          {
+            id: generateId(),
+            sender: 'user',
+            text: presetPrompt,
+            timestamp: getCurrentTimestamp(),
+          },
+          {
+            id: generateId(),
+            sender: 'ai',
+            text: initialGreeting,
+            timestamp: getCurrentTimestamp(),
+          },
+        ]
+      : [
+          {
+            id: generateId(),
+            sender: 'ai',
+            text: initialGreeting,
+            timestamp: getCurrentTimestamp(),
+          },
+        ];
+
+    setTranscriptMessages(initialMessages);
 
     try {
+      // Request microphone permission for live voice input
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         stream.getTracks().forEach((t) => t.stop());
@@ -192,28 +228,47 @@ export const CallerScreen: React.FC = () => {
         console.warn('Microphone permission warning:', micErr);
       }
 
-      console.log('Initiating Payal HAL voice session...');
-      const session = await startVoiceSession();
-      setSessionCredentials(session);
-      setCallState('connected');
-      setAgentState('speaking');
-
-      setTimeout(() => {
-        setAgentState('listening');
-      }, 3500);
+      // Check if a dedicated Payal HAL LiveKit backend URL is configured via VITE_PAYAL_VOICE_URL
+      const remoteSession = await startRemotePayalVoiceSession();
+      if (remoteSession) {
+        setSessionCredentials(remoteSession);
+        setIsLocalVoiceCall(false);
+        setCallState('connected');
+        setAgentState('speaking');
+        setTimeout(() => {
+          setAgentState('listening');
+        }, 3500);
+      } else {
+        // Use built-in Payal HAL Voice AI engine (100% Payal, audible in chosen dialect)
+        setSessionCredentials(null);
+        setIsLocalVoiceCall(true);
+        setCallState('connected');
+        if (isSpeakerOn) {
+          speakAsPayal({
+            text: initialGreeting,
+            lang: currentDialect.speechLang,
+            onStart: () => setAgentState('speaking'),
+            onEnd: () => setAgentState('listening'),
+          });
+        } else {
+          setAgentState('listening');
+        }
+      }
     } catch (error: any) {
       console.error('Payal call initialization failed:', error);
-      setErrorMessage(error?.message || 'Failed to connect to Payal AI voice server');
+      setErrorMessage(error?.message || 'Failed to start Payal voice session');
       setCallState('error');
     } finally {
       setIsLoading(false);
     }
-  }, [isLoading, dialect]);
+  }, [isLoading, dialect, activeCrop, isSpeakerOn, currentDialect.speechLang]);
 
   const handleEndCall = useCallback(() => {
+    stopPayalSpeech();
     setCallState('disconnected');
     setAgentState('idle');
     setSessionCredentials(null);
+    setIsLocalVoiceCall(false);
 
     const extracted = extractFarmAdvisoryFromTranscript(
       transcriptMessages,
@@ -224,7 +279,7 @@ export const CallerScreen: React.FC = () => {
 
     setTimeout(() => {
       setCallState('idle');
-    }, 500);
+    }, 400);
   }, [transcriptMessages, currentDialect, activeCrop]);
 
   const handleGenerateChatSummary = useCallback(
@@ -246,8 +301,10 @@ export const CallerScreen: React.FC = () => {
   );
 
   const handleResetNewCall = useCallback(() => {
+    stopPayalSpeech();
     setSummaryDetails(null);
     setCallState('idle');
+    setIsLocalVoiceCall(false);
     setTranscriptMessages([]);
   }, []);
 
@@ -269,7 +326,8 @@ export const CallerScreen: React.FC = () => {
   }, []);
 
   const isFsActive = isFullscreen || isPseudoFs;
-  const isInActiveVoiceCall = Boolean(sessionCredentials && callState === 'connected');
+  const isRemoteLiveKitCall = Boolean(sessionCredentials && callState === 'connected' && !isLocalVoiceCall);
+  const isInActiveVoiceCall = (isRemoteLiveKitCall || isLocalVoiceCall) && callState === 'connected';
 
   return (
     <div
@@ -277,14 +335,12 @@ export const CallerScreen: React.FC = () => {
         isFsActive ? 'z-[9999]' : ''
       }`}
     >
-      {/* Background Soft Agritech Aura Glow */}
       <div
         className={`absolute inset-0 transition-all duration-700 pointer-events-none ${
           isSpeaking ? 'white-ambient-glow-speaking' : 'white-ambient-glow'
         }`}
       />
 
-      {/* Outer Phone Frame Container */}
       <div
         className={`w-full h-[100dvh] max-h-[100dvh] ${
           isFsActive
@@ -292,7 +348,6 @@ export const CallerScreen: React.FC = () => {
             : 'sm:min-h-0 sm:max-w-[440px] sm:h-[820px] sm:max-h-[94vh] sm:rounded-[44px] sm:border sm:border-emerald-200/80 sm:shadow-2xl sm:shadow-emerald-900/10'
         } bg-white/95 rounded-none border-0 flex flex-col justify-between p-3.5 pt-safe pb-safe sm:p-5 relative overflow-hidden z-10 touch-none overscroll-none`}
       >
-        {/* Top Status & Header Bar */}
         <header className="w-full flex items-center justify-between z-20 pt-0.5 px-0.5 pb-2 border-b border-slate-100">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-xl bg-emerald-600 flex items-center justify-center shadow-sm shadow-emerald-200">
@@ -343,7 +398,6 @@ export const CallerScreen: React.FC = () => {
           </div>
         </header>
 
-        {/* Primary Mode Navigation Tabs (hidden during active call or summary modal) */}
         {!isInActiveVoiceCall && !summaryDetails && (
           <nav className="w-full grid grid-cols-3 gap-1.5 p-1 my-2 rounded-2xl bg-slate-100 border border-slate-200/80 z-20">
             <button
@@ -387,10 +441,9 @@ export const CallerScreen: React.FC = () => {
           </nav>
         )}
 
-        {/* Main Content Switcher */}
         {summaryDetails ? (
           <FarmAdvisorySummaryCard summary={summaryDetails} onNewCall={handleResetNewCall} />
-        ) : isInActiveVoiceCall && sessionCredentials ? (
+        ) : isRemoteLiveKitCall && sessionCredentials ? (
           <LiveKitRoom
             serverUrl={sessionCredentials.livekitUrl}
             token={sessionCredentials.token}
@@ -404,7 +457,7 @@ export const CallerScreen: React.FC = () => {
             className="w-full flex-1 flex flex-col items-center justify-between min-h-0"
           >
             <RoomAudioRenderer />
-            <ConnectedCallerUI
+            <RemoteConnectedCallerUI
               callState={callState}
               agentState={agentState}
               setAgentState={setAgentState}
@@ -420,6 +473,27 @@ export const CallerScreen: React.FC = () => {
               dialectLabel={`${currentDialect.nativeLabel} (${currentDialect.label})`}
             />
           </LiveKitRoom>
+        ) : isLocalVoiceCall && callState === 'connected' ? (
+          <LocalPayalVoiceCallUI
+            callState={callState}
+            agentState={agentState}
+            setAgentState={setAgentState}
+            audioLevel={audioLevel}
+            isMuted={isMuted}
+            setIsMuted={setIsMuted}
+            isSpeakerOn={isSpeakerOn}
+            setIsSpeakerOn={setIsSpeakerOn}
+            onEndCall={handleEndCall}
+            onCenterTap={handleCenterTap}
+            tapCount={tapCount}
+            isFullscreen={isFullscreen}
+            transcriptMessages={transcriptMessages}
+            setTranscriptMessages={setTranscriptMessages}
+            dialect={dialect}
+            speechLang={currentDialect.speechLang}
+            dialectLabel={`${currentDialect.nativeLabel} (${currentDialect.label})`}
+            activeCrop={activeCrop}
+          />
         ) : viewMode === 'chat' ? (
           <PayalChatInterface
             dialect={dialect}
@@ -489,7 +563,6 @@ const DisconnectedCallerUI: React.FC<DisconnectedCallerUIProps> = ({
 }) => {
   return (
     <div className="w-full flex-1 flex flex-col items-center justify-between z-10 pt-1 min-h-0">
-      {/* Dialect Selector Pill */}
       <div className="w-full flex items-center justify-center">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 shadow-2xs">
           <Languages className="w-3.5 h-3.5 text-emerald-600" />
@@ -508,7 +581,6 @@ const DisconnectedCallerUI: React.FC<DisconnectedCallerUIProps> = ({
         </div>
       </div>
 
-      {/* Center 3D Agritech Pearl Sphere */}
       <div className="flex-1 flex items-center justify-center">
         <WhiteOrb
           agentState={agentState}
@@ -520,7 +592,6 @@ const DisconnectedCallerUI: React.FC<DisconnectedCallerUIProps> = ({
         />
       </div>
 
-      {/* Main Headlines */}
       <div className="text-center my-2 space-y-1.5 w-full">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 shadow-xs mx-auto">
           <img src={blueSphereImg} alt="Payal HAL" className="w-4 h-4 rounded-full object-cover border border-emerald-300" />
@@ -542,7 +613,6 @@ const DisconnectedCallerUI: React.FC<DisconnectedCallerUIProps> = ({
           </p>
         )}
 
-        {/* Quick Topic Chips */}
         <div className="flex flex-wrap justify-center gap-1.5 pt-1 max-w-sm mx-auto">
           {QUICK_FARM_PROMPTS.map((prompt, idx) => (
             <button
@@ -557,7 +627,6 @@ const DisconnectedCallerUI: React.FC<DisconnectedCallerUIProps> = ({
         </div>
       </div>
 
-      {/* Bottom White Translucent Pill Control */}
       <div className="w-full mb-1">
         <motion.button
           whileHover={{ scale: 1.01 }}
@@ -586,7 +655,315 @@ const DisconnectedCallerUI: React.FC<DisconnectedCallerUIProps> = ({
   );
 };
 
-interface ConnectedCallerUIProps {
+interface LocalPayalVoiceCallUIProps {
+  callState: CallState;
+  agentState: AgentState;
+  setAgentState: (state: AgentState) => void;
+  audioLevel: number;
+  isMuted: boolean;
+  setIsMuted: React.Dispatch<React.SetStateAction<boolean>>;
+  isSpeakerOn: boolean;
+  setIsSpeakerOn: React.Dispatch<React.SetStateAction<boolean>>;
+  onEndCall: () => void;
+  onCenterTap?: () => void;
+  tapCount?: number;
+  isFullscreen?: boolean;
+  transcriptMessages: TranscriptMessage[];
+  setTranscriptMessages: React.Dispatch<React.SetStateAction<TranscriptMessage[]>>;
+  dialect: DialectCode;
+  speechLang: string;
+  dialectLabel: string;
+  activeCrop: string;
+}
+
+const LocalPayalVoiceCallUI: React.FC<LocalPayalVoiceCallUIProps> = ({
+  callState,
+  agentState,
+  setAgentState,
+  audioLevel,
+  isMuted,
+  setIsMuted,
+  isSpeakerOn,
+  setIsSpeakerOn,
+  onEndCall,
+  onCenterTap,
+  tapCount = 0,
+  isFullscreen = false,
+  transcriptMessages,
+  setTranscriptMessages,
+  dialect,
+  speechLang,
+  dialectLabel,
+  activeCrop,
+}) => {
+  const [showTranscript, setShowTranscript] = useState<boolean>(false);
+  const [quickInput, setQuickInput] = useState<string>('');
+  const [speechSupported, setSpeechSupported] = useState<boolean>(true);
+  const recognitionRef = useRef<any>(null);
+  const isMountedRef = useRef<boolean>(true);
+
+  const handleUserUtterance = useCallback(
+    (spokenText: string) => {
+      const trimmed = spokenText.trim();
+      if (!trimmed) return;
+
+      unlockPayalAudio();
+      setTranscriptMessages((prev) => [
+        ...prev,
+        {
+          id: generateId(),
+          sender: 'user',
+          text: trimmed,
+          timestamp: getCurrentTimestamp(),
+        },
+      ]);
+
+      setAgentState('thinking');
+
+      setTimeout(() => {
+        if (!isMountedRef.current) return;
+        const reply = generatePayalChatReply(trimmed, dialect, activeCrop);
+        setTranscriptMessages((prev) => [
+          ...prev,
+          {
+            id: generateId(),
+            sender: 'ai',
+            text: reply.text,
+            timestamp: getCurrentTimestamp(),
+          },
+        ]);
+
+        if (isSpeakerOn) {
+          speakAsPayal({
+            text: reply.text,
+            lang: speechLang,
+            onStart: () => setAgentState('speaking'),
+            onEnd: () => {
+              if (isMountedRef.current) setAgentState('listening');
+            },
+          });
+        } else {
+          setAgentState('listening');
+        }
+      }, 280);
+    },
+    [dialect, activeCrop, isSpeakerOn, speechLang, setAgentState, setTranscriptMessages]
+  );
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    const SpeechRecognition =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      setSpeechSupported(false);
+      return;
+    }
+
+    if (isMuted || agentState === 'speaking' || agentState === 'thinking') {
+      try {
+        recognitionRef.current?.stop();
+      } catch {}
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+    recognition.lang = speechLang;
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onresult = (event: any) => {
+      const text = event.results?.[0]?.[0]?.transcript;
+      if (text && isMountedRef.current) {
+        handleUserUtterance(text);
+      }
+    };
+
+    recognition.onerror = () => {
+      // Quietly recover when no speech detected
+    };
+
+    recognition.onend = () => {
+      if (isMountedRef.current && !isMuted && agentState === 'listening') {
+        setTimeout(() => {
+          if (isMountedRef.current && !isMuted && agentState === 'listening') {
+            try {
+              recognition.start();
+            } catch {}
+          }
+        }, 350);
+      }
+    };
+
+    recognitionRef.current = recognition;
+    try {
+      recognition.start();
+    } catch {}
+
+    return () => {
+      try {
+        recognition.onend = null;
+        recognition.stop();
+      } catch {}
+    };
+  }, [isMuted, agentState, speechLang, handleUserUtterance]);
+
+  useEffect(() => {
+    return () => {
+      isMountedRef.current = false;
+      stopPayalSpeech();
+      try {
+        recognitionRef.current?.stop();
+      } catch {}
+    };
+  }, []);
+
+  const toggleSpeaker = () => {
+    setIsSpeakerOn((prev) => {
+      if (prev) stopPayalSpeech();
+      return !prev;
+    });
+  };
+
+  return (
+    <div className="w-full flex-1 flex flex-col items-center justify-between z-10 pt-2 min-h-0">
+      {showTranscript ? (
+        <div className="w-full flex-1 flex flex-col justify-center min-h-0 py-2">
+          <Transcript messages={transcriptMessages} />
+        </div>
+      ) : (
+        <div className="flex-1 flex items-center justify-center">
+          <WhiteOrb
+            agentState={agentState}
+            callState={callState}
+            audioLevel={audioLevel}
+            onClick={onCenterTap}
+            tapCount={tapCount}
+            isFullscreen={isFullscreen}
+          />
+        </div>
+      )}
+
+      <div className="text-center my-2 space-y-1.5 w-full">
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 shadow-xs mx-auto">
+          <img src={blueSphereImg} alt="Payal HAL" className="w-4 h-4 rounded-full object-cover border border-emerald-300" />
+          <span className="text-xs font-semibold">Payal • {dialectLabel}</span>
+        </div>
+
+        <p className="text-xs font-medium text-slate-600 tracking-wide">
+          {agentState === 'speaking'
+            ? 'Payal Speaking...'
+            : agentState === 'thinking'
+            ? 'Checking Satellite & Soil...'
+            : isMuted
+            ? 'Microphone Muted'
+            : 'Payal Listening — Speak Now...'}
+        </p>
+
+        {!speechSupported && (
+          <p className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-3 py-0.5 inline-block">
+            Browser mic dictation unavailable — type below to hear Payal speak!
+          </p>
+        )}
+
+        <div className="flex items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowTranscript((v) => !v)}
+            className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 border border-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer transition-colors"
+          >
+            {showTranscript ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+            <span>{showTranscript ? 'Show Orb' : `Transcript (${transcriptMessages.length})`}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleSpeaker}
+            className={`inline-flex items-center gap-1 px-3 py-1 rounded-full border text-[11px] font-semibold cursor-pointer transition-colors ${
+              isSpeakerOn
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-slate-100 border-slate-200 text-slate-500'
+            }`}
+          >
+            {isSpeakerOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+            <span>{isSpeakerOn ? 'Voice On' : 'Voice Muted'}</span>
+          </button>
+        </div>
+
+        {/* Fallback / Quick-Ask bar during Voice Call */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!quickInput.trim()) return;
+            handleUserUtterance(quickInput);
+            setQuickInput('');
+          }}
+          className="w-full flex items-center gap-1.5 pt-1"
+        >
+          <input
+            type="text"
+            value={quickInput}
+            onChange={(e) => setQuickInput(e.target.value)}
+            placeholder="Or type question for Payal to speak..."
+            className="flex-1 h-9 rounded-2xl bg-slate-50 border border-slate-200 px-3 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:border-emerald-400"
+          />
+          <button
+            type="submit"
+            disabled={!quickInput.trim()}
+            className="w-9 h-9 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white flex items-center justify-center cursor-pointer shrink-0"
+          >
+            <Send className="w-3.5 h-3.5" />
+          </button>
+        </form>
+      </div>
+
+      <div className="w-full mb-1">
+        <div className="w-full h-14 rounded-3xl white-pill-container px-5 flex items-center justify-between border border-emerald-200 shadow-lg">
+          <button
+            onClick={() => setIsMuted((m) => !m)}
+            className="flex items-center gap-2.5 text-slate-700 text-xs sm:text-sm font-semibold hover:text-emerald-700 cursor-pointer"
+          >
+            {isMuted ? (
+              <MicOff className="w-5 h-5 text-rose-500" />
+            ) : (
+              <Mic className="w-5 h-5 text-emerald-600 animate-pulse" />
+            )}
+            <span>{isMuted ? 'Microphone Muted' : 'Listening...'}</span>
+          </button>
+
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-0.5">
+              {[0.4, 0.9, 0.6, 1, 0.5].map((_, idx) => (
+                <motion.span
+                  key={idx}
+                  animate={{
+                    height: agentState === 'speaking' ? ['6px', '18px', '6px'] : ['4px', '10px', '4px'],
+                  }}
+                  transition={{
+                    duration: 0.5,
+                    repeat: Infinity,
+                    delay: idx * 0.1,
+                  }}
+                  className="w-1 bg-emerald-600 rounded-full"
+                />
+              ))}
+            </div>
+
+            <button
+              onClick={onEndCall}
+              className="w-9 h-9 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center shadow-md transition-transform active:scale-95 cursor-pointer"
+            >
+              <PhoneOff className="w-4 h-4 fill-current" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface RemoteConnectedCallerUIProps {
   callState: CallState;
   agentState: AgentState;
   setAgentState: (state: AgentState) => void;
@@ -602,7 +979,7 @@ interface ConnectedCallerUIProps {
   dialectLabel: string;
 }
 
-const ConnectedCallerUI: React.FC<ConnectedCallerUIProps> = ({
+const RemoteConnectedCallerUI: React.FC<RemoteConnectedCallerUIProps> = ({
   callState,
   agentState,
   setAgentState,
@@ -635,23 +1012,6 @@ const ConnectedCallerUI: React.FC<ConnectedCallerUIProps> = ({
       console.warn('Audio start warning:', err);
       setAudioUnlocked(false);
     });
-
-    const handleTrackSubscribed = (
-      track: Track,
-      _publication: TrackPublication,
-      participant: Participant
-    ) => {
-      if (track.kind === Track.Kind.Audio) {
-        console.log('Subscribed to remote audio track from participant:', participant.identity);
-        const audioElement = track.attach();
-        audioElement.autoplay = true;
-        document.body.appendChild(audioElement);
-        audioElement.play().catch((playErr) => {
-          console.warn('Remote audio playback blocked by browser:', playErr);
-          setAudioUnlocked(false);
-        });
-      }
-    };
 
     const handleTranscription = (transcripts: any[], participant?: Participant) => {
       if (!setTranscriptMessages) return;
@@ -705,21 +1065,11 @@ const ConnectedCallerUI: React.FC<ConnectedCallerUIProps> = ({
       }
     };
 
-    const handleTrackUnsubscribed = (track: Track) => {
-      if (track.kind === Track.Kind.Audio) {
-        track.detach().forEach((el) => el.remove());
-      }
-    };
-
-    room.on(RoomEvent.TrackSubscribed, handleTrackSubscribed);
-    room.on(RoomEvent.TrackUnsubscribed, handleTrackUnsubscribed);
     room.on(RoomEvent.TranscriptionReceived, handleTranscription);
     room.on(RoomEvent.DataReceived, handleDataReceived);
     room.on(RoomEvent.ActiveSpeakersChanged, handleActiveSpeakers);
 
     return () => {
-      room.off(RoomEvent.TrackSubscribed, handleTrackSubscribed);
-      room.off(RoomEvent.TrackUnsubscribed, handleTrackUnsubscribed);
       room.off(RoomEvent.TranscriptionReceived, handleTranscription);
       room.off(RoomEvent.DataReceived, handleDataReceived);
       room.off(RoomEvent.ActiveSpeakersChanged, handleActiveSpeakers);
@@ -745,7 +1095,6 @@ const ConnectedCallerUI: React.FC<ConnectedCallerUIProps> = ({
 
   return (
     <div className="w-full flex-1 flex flex-col items-center justify-between z-10 pt-2 min-h-0">
-      {/* Center 3D Pearl Sphere or Live Transcript */}
       {showTranscript ? (
         <div className="w-full flex-1 flex flex-col justify-center min-h-0 py-2">
           <Transcript messages={transcriptMessages} />
@@ -763,7 +1112,6 @@ const ConnectedCallerUI: React.FC<ConnectedCallerUIProps> = ({
         </div>
       )}
 
-      {/* Main Headlines & Transcript Toggle */}
       <div className="text-center my-2 space-y-1.5 w-full">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 shadow-xs mx-auto">
           <img src={blueSphereImg} alt="Payal HAL" className="w-4 h-4 rounded-full object-cover border border-emerald-300" />
@@ -793,7 +1141,6 @@ const ConnectedCallerUI: React.FC<ConnectedCallerUIProps> = ({
         )}
       </div>
 
-      {/* Bottom White Translucent Pill Control */}
       <div className="w-full mb-1">
         <div className="w-full h-14 rounded-3xl white-pill-container px-5 flex items-center justify-between border border-emerald-200 shadow-lg">
           <button
