@@ -75,10 +75,10 @@ export const PayalChatInterface: React.FC<PayalChatInterfaceProps> = ({
       timestamp: getCurrentTimestamp(),
       dialect,
       quickActions: [
-        'Check Leaf Disease',
-        'Analyze Soil Health Card',
-        'Live Wheat Mandi Price',
-        'Sentinel-2 NDVI Status',
+        'Patte peele ho rahe hain',
+        'Khad kab aur kitni daalein?',
+        'Aaj ka mandi bhav',
+        'Kisan sarkari yojana',
       ],
     },
   ]);

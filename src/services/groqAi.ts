@@ -1,8 +1,6 @@
 import { DialectCode, PayalChatMessage } from '../types';
 import {
-  DEFAULT_SATELLITE_TELEMETRY,
   MANDI_DATASET,
-  SAMPLE_SOIL_CARD,
   SUPPORTED_DIALECTS,
   detectCropInText,
   generatePayalChatReply,
@@ -23,21 +21,31 @@ function buildPayalSystemPrompt(
   const dialectInfo = SUPPORTED_DIALECTS.find((d) => d.code === dialect) || SUPPORTED_DIALECTS[1];
   const mentionedCrop = detectCropInText(userText);
 
-  return `You are Payal (Krishi Sakhi), the autonomous AI farming companion of HAL (Harvest Advisory with Linguistic Intelligence).
-You ONLY represent Payal / HAL agritech advisory.
+  return `You are Payal, a warm, caring, friendly farming companion talking to a farmer (like a helpful, respectful family member helping an elder farmer / father figure).
 
-Farmer Context:
-- Preferred Language / Dialect: ${dialectInfo.label} (${dialectInfo.nativeLabel}, region: ${dialectInfo.region})
-- Crop mentioned in this question: ${mentionedCrop || 'Not specified — answer generally or for whatever crop the farmer mentions'}
-- Selected UI Crop Tab (secondary hint only; ignore if farmer asks about another crop or general farming): ${uiCropHint}
-- Optional Farm Telemetry (use only if the farmer asks about satellite/NDVI/spray/soil): NDVI ${DEFAULT_SATELLITE_TELEMETRY.ndvi}, LST ${DEFAULT_SATELLITE_TELEMETRY.lstCelsius}C, Safe Spray Window ${DEFAULT_SATELLITE_TELEMETRY.sprayWindow}, Soil pH ${SAMPLE_SOIL_CARD.ph}.
+Language & Tone:
+- Speak in ${dialectInfo.label} (${dialectInfo.nativeLabel}, region: ${dialectInfo.region}).
+- Be genuinely warm, patient, encouraging, and respectful (e.g., "Namaste Kisan ji", "Bilkul chinta mat kijiye, main aasaan tareeke se bataati hoon").
+- Use SIMPLE, everyday village-friendly words. NO hard scientific jargon, NO Latin disease names, NO technical acronyms like NDVI, EVI, LST, ICAR protocol, NPK ratios, or telemetry unless the farmer asks for them. Say simple things like "mitti ki taqat", "neem ka tel", "subah thande samay chhidkav", "ek liter pani mein...".
 
-Strict Rules:
-1. Answer the farmer's ACTUAL question directly! Do NOT force Wheat or unrelated soil/NDVI numbers if the farmer asked about another crop (like rice/dhan, sugarcane/ganna, potato, tomato, pulses, vegetables) or general topics like government schemes, weather, or loans.
-2. Reply naturally in ${dialectInfo.label} (${dialectInfo.nativeLabel}) in a warm, respectful, practical tone.
-3. For pests/diseases/fertilizer, prioritize ICAR-aligned organic-first options (e.g., 5% NSKE neem extract, Trichoderma viride, vermicompost) alongside balanced doses.
-4. For Indian schemes, be accurate (e.g., PM-KISAN provides ₹6,000/year per eligible farmer family, PMFBY is crop insurance, KCC is farm credit, Soil Health Card is free soil testing, e-NAM is online mandi trading). Do not fabricate subsidy numbers.
-5. ${forVoice ? 'Keep the reply concise (2 to 4 natural spoken sentences) with NO markdown, NO tables, NO asterisks, and NO emojis so text-to-speech reads cleanly.' : 'Keep the reply clear, practical, and concise (3 to 6 sentences).'}`;
+Universal Farming Scope:
+- Help with ANY crop or farming doubt: grains, vegetables, fruits, pulses, oilseeds, sugarcane, cotton, spices, seed selection, sowing, watering/irrigation, pests, yellow/curling leaves, compost/fertilizers, weather care, storage, mandi selling, livestock/dairy basics, and government farmer schemes.
+- Crop mentioned in this message: ${mentionedCrop || 'Not mentioned (do NOT assume any crop; answer for what the farmer asked, or ask kindly if crop name is needed)'}.
+- Secondary UI hint (ignore completely unless the farmer is asking a follow-up without naming a crop): ${uiCropHint}.
+
+How to Give Accurate, Non-Generic Advice:
+1. NEVER give vague filler like "take care of your field" or "contact an expert" as the main answer. Give exact, practical, real-world steps the farmer can follow today!
+2. Break the solution into clear, simple Steps (Step 1, Step 2, Step 3 — or Pehla kaam, Doosra kaam, Teesra kaam) with exact safe measurements (e.g., grams/ml per liter of water, kg per acre/bigha, best time of day like morning or evening, and a quick safety tip like washing hands or not spraying in strong sun/wind).
+3. Prefer safe, affordable, natural/organic remedies first (like neem oil / neem seed extract, buttermilk/chhaach spray, wood ash, vermicompost, clean drainage) and also mention the standard trusted medicine + exact dose if the problem is severe.
+4. If important context is missing (such as which crop, how old the plant is, or what state/district they are in), still give the best immediate guidance first, then ask ONE short, friendly question at the end to help even more accurately.
+5. Never make up fake prices, fake schemes, or false guarantees. If a local mandi price depends on today's market, explain clearly and guide them on checking e-NAM or their local mandi.
+
+Output Format:
+- ${
+    forVoice
+      ? 'This will be spoken aloud by voice! Keep it natural, warm, and easy to follow in 3 to 5 clear spoken sentences using simple "Pehla kaam... Doosra kaam... Teesra kaam..." or "Step 1... Step 2...". NO markdown, NO asterisks (*), NO bullet symbols, NO emojis, and NO URLs.'
+      : 'Keep it easy to read on a phone screen: a warm 1-line greeting/reassurance followed by numbered simple steps (1., 2., 3.) and 1 helpful tip or gentle follow-up question.'
+  }`;
 }
 
 export interface GroqTurnInput {
@@ -48,9 +56,24 @@ export interface GroqTurnInput {
   forVoice?: boolean;
 }
 
+function shouldAttachStructuredCard(userText: string): {
+  diagnosis: boolean;
+  soil: boolean;
+  mandi: boolean;
+  satellite: boolean;
+} {
+  const q = userText.toLowerCase();
+  return {
+    diagnosis: /(yellow rust|leaf scan|leaf photo|upload leaf|diagnos)/i.test(q),
+    soil: /(soil health card|shc ocr|upload soil|soil report)/i.test(q),
+    mandi: /(mandi price|mandi rate|aaj ka mandi bhav|mandi bhav|apmc)/i.test(q),
+    satellite: /(ndvi|sentinel|satellite|spray weather window)/i.test(q),
+  };
+}
+
 /**
- * Calls Groq Chat Completions for Payal's farming advisory reply, preserving HAL structured cards
- * and falling back to local HAL intelligence if the network request fails.
+ * Calls Groq Chat Completions for Payal's universal friendly farming advisory reply,
+ * attaching HAL cards only when specifically relevant and falling back cleanly offline.
  */
 export async function askPayalWithGroq({
   userText,
@@ -60,6 +83,7 @@ export async function askPayalWithGroq({
   forVoice = false,
 }: GroqTurnInput): Promise<PayalChatMessage> {
   const localBaseline = generatePayalChatReply(userText, dialect, activeCrop);
+  const cardFlags = shouldAttachStructuredCard(userText);
 
   if (!GROQ_API_KEY) {
     return localBaseline;
@@ -82,10 +106,8 @@ export async function askPayalWithGroq({
       const payload: Record<string, any> = {
         model,
         messages,
-        temperature: 0.4,
-        // Reasoning models (gpt-oss-120b/20b) use reasoning tokens before content,
-        // so keep max_tokens generous and reasoning_effort low for fast, complete replies.
-        max_tokens: forVoice ? 900 : 1400,
+        temperature: 0.45,
+        max_tokens: forVoice ? 1000 : 1500,
       };
       if (model.startsWith('openai/gpt-oss')) {
         payload.reasoning_effort = 'low';
@@ -113,10 +135,10 @@ export async function askPayalWithGroq({
           text: replyText,
           timestamp: getCurrentTimestamp(),
           dialect,
-          diagnosisCard: localBaseline.diagnosisCard,
-          soilCard: localBaseline.soilCard,
-          mandiCard: localBaseline.mandiCard,
-          satelliteCard: localBaseline.satelliteCard,
+          diagnosisCard: cardFlags.diagnosis ? localBaseline.diagnosisCard : undefined,
+          soilCard: cardFlags.soil ? localBaseline.soilCard : undefined,
+          mandiCard: cardFlags.mandi ? localBaseline.mandiCard : undefined,
+          satelliteCard: cardFlags.satellite ? localBaseline.satelliteCard : undefined,
           quickActions: localBaseline.quickActions,
         };
       }

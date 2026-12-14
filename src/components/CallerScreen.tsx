@@ -65,10 +65,10 @@ import {
 import blueSphereImg from '../assets/blue-sphere.jpg';
 
 const QUICK_FARM_PROMPTS = [
-  'Yellow Rust Leaf Check',
-  'Soil Health Card NPK',
-  'Sentinel-2 NDVI Status',
-  'Live Wheat Mandi Price',
+  'Patte peele ho rahe hain',
+  'Khad kab aur kitni daalein?',
+  'Aaj ka mandi bhav',
+  'Kisan sarkari yojana',
 ];
 
 export const CallerScreen: React.FC = () => {

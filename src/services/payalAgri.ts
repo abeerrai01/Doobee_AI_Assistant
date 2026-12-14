@@ -22,15 +22,15 @@ export const SUPPORTED_DIALECTS: DialectOption[] = [
 ];
 
 export const DIALECT_GREETINGS: Record<DialectCode, string> = {
-  hi: 'नमस्ते किसान भाई/बहन! मैं पायल (HAL कृषि सखी) हूँ। आज आपकी फसल, मिट्टी की जांच या मंडी भाव में कैसे मदद करूँ?',
-  hinglish: 'Namaste Kisan ji! Main Payal hoon, aapki HAL Krishi Sakhi. Fasal ki bimari, Soil Health Card, ya Mandi bhav ke baare mein poochiye!',
-  en: 'Namaste! I am Payal, your HAL Krishi Sakhi farming companion. Ask me about crop disease, Soil Health Card NPK, Sentinel-2 NDVI, or live APMC Mandi prices.',
-  bho: 'प्रणाम किसान भाई! हम पायल बानी (HAL कृषि सखी)। बताईं आज खेती-बारी, खाद-पानी भा मंडी भाव में का मदद करीं?',
-  mr: 'नमस्कार शेतकरी मित्र! मी पायल (HAL कृषी सखी). आज पीक रोग, माती परीक्षण किंवा बाजारभावाबद्दल कशी मदत करू?',
-  pa: 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ ਕਿਸਾਨ ਵੀਰ! ਮੈਂ ਪਾਇਲ ਹਾਂ (HAL ਕ੍ਰਿਸ਼ੀ ਸਖੀ)। ਅੱਜ ਫਸਲ, ਮਿੱਟੀ ਦੀ ਜਾਂਚ ਜਾਂ ਮੰਡੀ ਭਾਅ ਬਾਰੇ ਕੀ ਪੁੱਛਣਾ ਚਾਹੋਗੇ?',
-  ta: 'வணக்கம் விவசாயி நண்பரே! நான் பாயல் (HAL கிருஷி சகி). பயிர் நோய், மண் வள அட்டை அல்லது மண்டி விலை பற்றி கேளுங்கள்!',
-  te: 'నమస్కారం రైతు సోదరా! నేను పాయల్ (HAL కృషి సఖి). పంట వ్యాధులు, మట్టి పరీక్ష లేదా మండి ధరల గురించి అడగండి!',
-  bn: 'নমস্কার কৃষক বন্ধু! আমি পায়েল (HAL কৃষি সখী)। আজ ফসল, মাটি পরীক্ষা বা বাজার দর নিয়ে কীভাবে সাহায্য করতে পারি?',
+  hi: 'नमस्ते किसान जी! मैं पायल हूँ, आपकी खेती की साथी। फसल, खाद-पानी, कीड़े-बीमारी, मंडी भाव या सरकारी योजना — जो भी पूछना हो, बेझिझक पूछिए!',
+  hinglish: 'Namaste Kisan ji! Main Payal hoon, aapki kheti ki saathi. Fasal, khad-pani, keeda-bimari, mandi bhav ya sarkari yojana — koi bhi sawal ho, aaram se poochiye!',
+  en: 'Namaste! I am Payal, your friendly farming companion. Ask me anything about any crop, soil, fertilizer, pests, watering, mandi prices, or farmer schemes — I will explain in simple steps!',
+  bho: 'प्रणाम किसान भाई! हम पायल बानी, रउआ खेती के साथी। फसल, खाद-पानी, रोग-कीड़ा भा सरकारी योजना — जे भी पूछे के होखे, आराम से पूछीं!',
+  mr: 'नमस्कार शेतकरी मित्र! मी पायल, तुमची शेतीची मैत्रीण. पीक, खत-पाणी, कीड-रोग, बाजारभाव किंवा सरकारी योजना — काहीही मनमोकळेपणाने विचारा!',
+  pa: 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ ਕਿਸਾਨ ਵੀਰ! ਮੈਂ ਪਾਇਲ ਹਾਂ, ਤੁਹਾਡੀ ਖੇਤੀ ਦੀ ਸਾਥੀ। ਫ਼ਸਲ, ਖਾਦ-ਪਾਣੀ, ਕੀੜੇ-ਬਿਮਾਰੀ, ਮੰਡੀ ਭਾਅ ਜਾਂ ਸਰਕਾਰੀ ਸਕੀਮ — ਜੋ ਵੀ ਪੁੱਛਣਾ ਹੋਵੇ, ਬੇਝਿਜਕ ਪੁੱਛੋ!',
+  ta: 'வணக்கம் விவசாயி நண்பரே! நான் பாயல், உங்கள் விவசாயத் தோழி. பயிர், உரம், பூச்சி, மண்டி விலை அல்லது அரசு திட்டம் எதுவாக இருந்தாலும் எளிமையாகக் கேளுங்கள்!',
+  te: 'నమస్కారం రైతు సోదరా! నేను పాయల్, మీ వ్యవసాయ నేస్తం. పంట, ఎరువులు, పురుగులు, మండి ధర లేదా ప్రభుత్వ పథకాల గురించి ఏదైనా నిస్సంకోచంగా అడగండి!',
+  bn: 'নমস্কার কৃষক বন্ধু! আমি পায়েল, আপনার চাষের সাথী। ফসল, সার-জল, পোকামাকড়, বাজার দর বা সরকারি প্রকল্প — যেকোনো প্রশ্ন নির্দ্বিধায় করুন!',
 };
 
 export const HAL_MODULES: AgritechModuleInfo[] = [
@@ -280,22 +280,22 @@ export function generatePayalChatReply(
       text: DIALECT_GREETINGS[dialect],
       timestamp: getCurrentTimestamp(),
       dialect,
-      quickActions: ['Check Leaf Disease', 'Analyze Soil Health Card', 'Live Wheat Mandi Price', 'Sentinel-2 NDVI Status'],
+      quickActions: ['Patte peele ho rahe hain', 'Khad kab aur kitni daalein?', 'Aaj ka mandi bhav', 'Kisan sarkari yojana'],
     };
   }
 
   // 1b. Government Farming Schemes (PM-KISAN, PMFBY, KCC, SHC, e-NAM)
   if (/(scheme|yojana|yojna|government|sarkari|subsidy|bima|insurance|pm-kisan|pmkisan|kcc|loan)/i.test(qNoGreeting)) {
-    const cropLabel = detectedCrop ? `${detectedCrop} kheti` : 'aapki kheti';
+    const cropLabel = detectedCrop ? `${detectedCrop} ki kheti` : 'aapki kheti';
     return {
       id: generateId(),
       sender: 'ai',
       text: isHindiTone
-        ? `${cropLabel} ke liye mukhya sarkari yojanaein hain: PM-KISAN (₹6,000/saal), PM Fasal Bima Yojana (1.5% Rabi / 2% Kharif premium par bima), Kisan Credit Card (sasta kheti loan), Soil Health Card (muft mitti jaanch), aur e-NAM (online mandi bikri). Apne nazdiki CSC ya Krishi Vigyan Kendra se aavedan karein.`
-        : `Key Indian government schemes for ${detectedCrop || 'farmers'}: PM-KISAN (₹6,000/year income support), PM Fasal Bima Yojana (crop insurance at 1.5% Rabi / 2% Kharif premium), Kisan Credit Card (low-interest crop loan), Soil Health Card (free NPK soil testing), and e-NAM (digital mandi price discovery).`,
+        ? `Chinta mat kijiye, ${cropLabel} ke liye 4 zaroori sarkari yojanaein bahut kaam ki hain:\n1. PM-KISAN: Har saal ₹6,000 seedhe bank khate mein milte hain.\n2. Fasal Bima Yojana (PMFBY): Baarish, oola ya bimari se nuksan hone par madad — bas nazdiki bank ya CSC par form bharwayein.\n3. Kisan Credit Card (KCC): Khad aur beej ke liye kam byaaj par aasaan loan.\n4. Muft Mitti Jaanch (Soil Health Card): Apne block ke Krishi Kendra mein mitti dikhakar sahi khad jaanein.\nAap kaunse rajya ya jile se hain? Main aur sahi jankari de sakti hoon.`
+        : `Here are 4 helpful government schemes for ${detectedCrop || 'your farm'} in simple steps:\n1. PM-KISAN: ₹6,000 per year sent directly to your bank account.\n2. Crop Insurance (PMFBY): Protects you if rain, hail, or pests damage the crop — register at your bank or nearest CSC center.\n3. Kisan Credit Card (KCC): Low-interest farm loan for seeds and fertilizer.\n4. Free Soil Testing: Take a small soil sample to your local Krishi Kendra so you only buy the fertilizer you truly need.\nWhich state or crop are you growing? I can guide you on the next step!`,
       timestamp: getCurrentTimestamp(),
       dialect,
-      quickActions: ['Soil Health Card Info', 'Live Mandi Price', 'Check Leaf Disease'],
+      quickActions: ['KCC loan kaise lein?', 'Mitti jaanch kaise karwayein?', 'Aaj ka mandi bhav'],
     };
   }
 
